@@ -84,10 +84,10 @@ export async function indexSingleLocalFile(relPath: string): Promise<'added' | '
   const artist =
     common?.artist?.trim() ||
     common?.artists?.join(', ')?.trim() ||
-    common?.albumartist?.trim() ||
+    common?.albumArtist?.trim() ||
     'Local Artist';
   const album = common?.album?.trim() || 'Local Library';
-  const genre = common?.genre?.[0]?.trim();
+  const genre = common?.genres?.[0]?.trim();
   const releaseYear = common?.year;
   const duration = Math.round(format?.duration || 0);
   const bitrate = format?.bitrate ? Math.round(format.bitrate / 1000) : undefined;
