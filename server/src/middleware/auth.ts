@@ -1,29 +1,11 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { env } from '../config/env.js';
-import { User } from '../models/User.js';
 import { verifySessionToken, type SessionPayload } from '../services/AuthService.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
     authUser?: SessionPayload;
   }
-}
-
-let cachedWorkspaceUser: SessionPayload | null = null;
-
-async function getWorkspaceUser(): Promise<SessionPayload | null> {
-  if (cachedWorkspaceUser) return cachedWorkspaceUser;
-  const user = await User.findOne().sort({ createdAt: 1 }).lean();
-  if (!user) return null;
-  const now = Math.floor(Date.now() / 1000);
-  cachedWorkspaceUser = {
-    userId: String(user._id),
-    username: user.username,
-    role: 'user',
-    iat: now,
-    exp: now + 60 * 60 * 24 * 365,
-  };
-  return cachedWorkspaceUser;
 }
 
 export function extractAuthUser(request: FastifyRequest): SessionPayload | null {
@@ -42,13 +24,12 @@ export function extractAuthUser(request: FastifyRequest): SessionPayload | null 
 }
 
 /**
- * Allows direct frictionless access to StillWorks Play without a blocking login screen.
- * Uses the signed session cookie when present, or falls back to the primary workspace profile.
+ * Requires a valid signed session cookie or Bearer token for all private endpoints.
  */
 export async function requireAuth(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const user = extractAuthUser(request) || (await getWorkspaceUser());
+  const user = extractAuthUser(request);
   if (!user) {
-    return reply.status(503).send({ error: 'Workspace profile not initialized' });
+    return reply.status(401).send({ error: 'Authentication required' });
   }
   request.authUser = user;
 }

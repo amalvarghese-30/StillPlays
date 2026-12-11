@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { connectDatabase, disconnectDatabase } from '../config/db.js';
 import { env } from '../config/env.js';
 import { buildApp } from '../app.js';
 import { User } from '../models/User.js';
+import { Song } from '../models/Song.js';
 import { Playlist } from '../models/Playlist.js';
 import { UserPreferences } from '../models/UserPreferences.js';
 import { SearchHistory } from '../models/SearchHistory.js';
@@ -73,12 +76,19 @@ describe('QA Phase 6 & 7: API, Auth, Security & MongoDB Integrity', () => {
     expect(res.headers['content-security-policy']).toBeTruthy();
   });
 
-  it('enforces 401 on strict signed-in/admin endpoints and 403 on admin endpoints for standard users', async () => {
-    const unauthPlayback = await app.inject({ method: 'GET', url: '/api/playback/status' });
-    expect(unauthPlayback.statusCode).toBe(401);
-
-    const unauthAdmin = await app.inject({ method: 'GET', url: '/api/admin/overview' });
-    expect(unauthAdmin.statusCode).toBe(401);
+  it('enforces 401 on all private endpoints when unauthenticated (no anonymous fallback)', async () => {
+    const privateEndpoints = [
+      '/api/playlists',
+      '/api/songs',
+      '/api/preferences',
+      '/api/downloads',
+      '/api/playback/status',
+      '/api/admin/overview',
+    ];
+    for (const url of privateEndpoints) {
+      const res = await app.inject({ method: 'GET', url });
+      expect(res.statusCode).toBe(401);
+    }
 
     const adminDenied = await app.inject({
       method: 'GET',
@@ -86,6 +96,53 @@ describe('QA Phase 6 & 7: API, Auth, Security & MongoDB Integrity', () => {
       headers: { cookie: cookieA },
     });
     expect(adminDenied.statusCode).toBe(403);
+  });
+
+  it('validates Bearer tokens, rejects expired/tampered tokens, and clears cookie on logout', async () => {
+    const validBearer = signSessionToken({ userId: userAId, username: `qa_user_a_${suffix}`, role: 'user' });
+    const meOk = await app.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${validBearer}` },
+    });
+    expect(meOk.statusCode).toBe(200);
+
+    const expiredToken = signSessionToken({ userId: userAId, username: `qa_user_a_${suffix}`, role: 'user' }, -60);
+    const meExpired = await app.inject({
+      method: 'GET',
+      url: '/api/playlists',
+      headers: { authorization: `Bearer ${expiredToken}` },
+    });
+    expect(meExpired.statusCode).toBe(401);
+
+    const tampered = await app.inject({
+      method: 'GET',
+      url: '/api/playlists',
+      headers: { authorization: `Bearer ${validBearer}tamper` },
+    });
+    expect(tampered.statusCode).toBe(401);
+
+    const logoutRes = await app.inject({ method: 'POST', url: '/api/auth/logout' });
+    expect(logoutRes.statusCode).toBe(200);
+    expect(logoutRes.headers['set-cookie']).toBeTruthy();
+  });
+
+  it('enforces current-password verification on password change', async () => {
+    const badPw = await app.inject({
+      method: 'PUT',
+      url: '/api/auth/password',
+      headers: { cookie: cookieA },
+      payload: { currentPassword: 'WrongCurrentPassword', newPassword: 'NewSecurePassword123!' },
+    });
+    expect(badPw.statusCode).toBe(400);
+
+    const goodPw = await app.inject({
+      method: 'PUT',
+      url: '/api/auth/password',
+      headers: { cookie: cookieA },
+      payload: { currentPassword: 'QaTestPass!2026', newPassword: 'NewSecurePassword123!' },
+    });
+    expect(goodPw.statusCode).toBe(200);
   });
 
   it('rejects invalid login credentials with 401', async () => {
@@ -168,12 +225,66 @@ describe('QA Phase 6 & 7: API, Auth, Security & MongoDB Integrity', () => {
     expect(remaining).toBeNull();
   });
 
-  it('validates stream track IDs and rejects malformed IDs with 400', async () => {
+  it('validates stream track IDs, supports 206 byte ranges, and blocks artwork path traversal', async () => {
     const badStream = await app.inject({
       method: 'GET',
       url: '/api/stream/invalid_id_format',
       headers: { cookie: cookieA },
     });
     expect(badStream.statusCode).toBe(400);
+
+    const traversal = await app.inject({
+      method: 'GET',
+      url: '/api/artwork/..%2F..%2Fserver.env.jpg',
+    });
+    expect(traversal.statusCode).toBe(400);
+
+    await fs.mkdir(env.localMusicDir, { recursive: true });
+    const testFileName = `qa_range_${suffix}.mp3`;
+    const testFilePath = path.join(env.localMusicDir, testFileName);
+    await fs.writeFile(testFilePath, Buffer.from('0123456789ABCDEF'));
+    const songDoc = await Song.create({
+      provider: 'local',
+      providerTrackId: `qa_range_${suffix}`,
+      title: 'QA Range Track',
+      artist: 'QA',
+      album: 'QA',
+      duration: 1,
+      playbackType: 'native-audio',
+      playbackAvailability: 'full',
+      downloadAvailability: 'authorized',
+      localFileName: testFileName,
+      mimeType: 'audio/mpeg',
+    });
+
+    try {
+      const openEnded = await app.inject({
+        method: 'GET',
+        url: `/api/stream/local:qa_range_${suffix}`,
+        headers: { cookie: cookieA, range: 'bytes=4-' },
+      });
+      expect(openEnded.statusCode).toBe(206);
+      expect(openEnded.headers['content-range']).toBe('bytes 4-15/16');
+      expect(openEnded.body).toBe('456789ABCDEF');
+
+      const suffixRange = await app.inject({
+        method: 'GET',
+        url: `/api/stream/local:qa_range_${suffix}`,
+        headers: { cookie: cookieA, range: 'bytes=-4' },
+      });
+      expect(suffixRange.statusCode).toBe(206);
+      expect(suffixRange.headers['content-range']).toBe('bytes 12-15/16');
+      expect(suffixRange.body).toBe('CDEF');
+
+      const outOfBounds = await app.inject({
+        method: 'GET',
+        url: `/api/stream/local:qa_range_${suffix}`,
+        headers: { cookie: cookieA, range: 'bytes=999-' },
+      });
+      expect(outOfBounds.statusCode).toBe(416);
+    } finally {
+      await Song.deleteOne({ _id: songDoc._id });
+      await fs.unlink(testFilePath).catch(() => {});
+    }
   });
 });

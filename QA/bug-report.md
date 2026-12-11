@@ -1,12 +1,10 @@
-# StillWorks Music — Bug & Regression Report
+# StillPlays — Bug & Fix Register
 
-## Bugs Identified & Fixed
-| ID | Severity | Component | Description | Root Cause | Fix & Regression Test |
+| ID | Severity | Location | Root Cause | Fix & Regression Test | Status |
 |---|---|---|---|---|---|
-| `BUG-QA-001` | **P2** | `server/src/routes/search.ts` | Individual recent search `×` delete failed (`404`) | `DELETE /api/search/history/:id` route was missing on server | Added `DELETE /api/search/history/:id` scoped to `userId`; verified in `qa-api-db.test.ts` |
-| `BUG-QA-002` | **P1** | `useDownloadStore.ts`, `TrackRow.tsx`, `PlaylistDetailPage.tsx` | Solo & playlist downloads rejected non-local tracks & stuck on error | `downloadAvailability !== 'authorized'` guard blocked `/api/stream/:id` | Enabled stream download for all providers + retryable error state; verified in `useDownloadStore.test.ts` |
-| `BUG-QA-003` | **P1** | `App.tsx`, `MainActivity.java` | Frequent crashes & Back button closing app instead of navigating back | Missing `ErrorBoundary`, unthrottled download state updates, no `onRenderProcessGone`, no JS back bridge | Added `AppErrorBoundary`, `BackNavigationBridge`, throttled progress, `onRenderProcessGone` |
-
-## Remaining Open Findings
-- **P1 Security (`SEC-001`):** `requireAuth` in `server/src/middleware/auth.ts` falls back to `getWorkspaceUser()` when no session cookie is present. Recommended: require a valid session cookie on all user-data endpoints (`requireSignedInUser`) once frictionless guest mode is no longer desired.
-- **P2 Native APK Rebuild:** `android-app/MainActivity.java` updates require rebuilding `storage/stillworks-play.apk` on a host with Gradle + Android SDK.
+| `BUG-QA-001` | **P2** | `server/src/routes/search.ts` | Missing `DELETE /api/search/history/:id` | Added route scoped to `userId`; verified in `qa-api-db.test.ts` | **Fixed** |
+| `BUG-QA-002` | **P1** | `useDownloadStore.ts`, `TrackRow.tsx` | `downloadAvailability !== 'authorized'` blocked `/api/stream/:id` | Enabled stream download + retryable error UI; verified in `useDownloadStore.test.ts` | **Fixed** |
+| `BUG-QA-003` | **P1** | `App.tsx`, `MainActivity.java` | No `ErrorBoundary`, no `onRenderProcessGone`, Back closed app | Added `AppErrorBoundary`, `BackNavigationBridge`, `onRenderProcessGone`, APK v1.1.0 | **Fixed** |
+| `BUG-QA-004` / `SEC-001` | **P0** | `server/src/middleware/auth.ts` | `requireAuth` fell back to `getWorkspaceUser()` when unauthenticated | Removed fallback; strict `401` verified in `qa-api-db.test.ts` | **Fixed** |
+| `BUG-QA-005` | **P2** | `server/src/routes/stream.ts` | Suffix range `Range: bytes=-4` returned `bytes 0-4` instead of last 4 bytes | Added RFC 9110 suffix-range math; verified `bytes 12-15/16` in `qa-api-db.test.ts` | **Fixed** |
+| `BUG-QA-006` | **P2** | `AudioVisualizer.tsx`, `NowPlayingModal.tsx` | Canvas `1×1` size & `ctx.roundRect` crash on older Android WebView | Added `ResizeObserver`, `fillRect` fallback, `scale-[1.42]` ring | **Fixed** |

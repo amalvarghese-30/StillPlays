@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Track } from '../types/music';
 import { apiRequest } from '../services/api';
+import { trackAnalyticsEvent } from '../services/analytics';
 import { usePreferencesStore } from './usePreferencesStore';
 import {
   getStorageEstimate,
@@ -121,6 +122,7 @@ export const useDownloadStore = create<DownloadState>((set, get) => ({
 
       const blob = new Blob(chunks, { type: mimeType });
       await saveOfflineTrack(track, blob, mimeType);
+      trackAnalyticsEvent('sw_download_completed', { provider: track.provider });
 
       await apiRequest('/api/downloads', {
         method: 'POST',

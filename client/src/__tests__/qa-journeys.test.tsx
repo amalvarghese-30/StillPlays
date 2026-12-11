@@ -6,6 +6,7 @@ import { usePreferencesStore } from '../stores/usePreferencesStore';
 import { NowPlayingModal } from '../components/player/NowPlayingModal';
 import { SearchPage } from '../pages/SearchPage';
 import { DownloadsPage } from '../pages/DownloadsPage';
+import { trackAnalyticsEvent } from '../services/analytics';
 import type { Track } from '../types/music';
 
 vi.mock('../services/api', () => ({
@@ -124,5 +125,11 @@ describe('QA Phases 3, 4, 5 & 12: Player & UI Journeys', () => {
     expect(screen.getByLabelText('Download quality')).toBeInTheDocument();
     expect(screen.getByText(/Download over Wi-Fi Only/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Clear Cache/i })).toBeInTheDocument();
+  });
+
+  it('invokes privacy-conscious telemetry without throwing or requiring keys', () => {
+    expect(() =>
+      trackAnalyticsEvent('sw_playback_requested', { provider: 'local', playbackType: 'native-audio' })
+    ).not.toThrow();
   });
 });

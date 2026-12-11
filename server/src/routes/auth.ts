@@ -133,11 +133,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const profile = (await profileRes.json()) as {
       sub?: string;
       email?: string;
+      email_verified?: boolean;
       name?: string;
       picture?: string;
     };
 
-    if (!profile.sub || !profile.email) {
+    if (!profile.sub || !profile.email || profile.email_verified === false) {
       return reply.redirect('/?sso=invalid_profile');
     }
 

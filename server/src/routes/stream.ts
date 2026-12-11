@@ -28,11 +28,22 @@ async function streamFileWithRanges(
 
   if (rangeHeader) {
     const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
-    if (!match) {
+    if (!match || (!match[1] && !match[2])) {
       return reply.status(416).header('Content-Range', `bytes */${fileSize}`).send();
     }
-    const start = match[1] ? Number(match[1]) : 0;
-    const end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
+    let start: number;
+    let end: number;
+    if (!match[1] && match[2]) {
+      const suffixLength = Number(match[2]);
+      if (Number.isNaN(suffixLength) || suffixLength <= 0) {
+        return reply.status(416).header('Content-Range', `bytes */${fileSize}`).send();
+      }
+      start = Math.max(0, fileSize - suffixLength);
+      end = fileSize - 1;
+    } else {
+      start = Number(match[1]);
+      end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
+    }
 
     if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= fileSize) {
       return reply.status(416).header('Content-Range', `bytes */${fileSize}`).send();

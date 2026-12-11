@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { PlaybackContextInfo, PlaybackSourceInfo, PlaybackStatus, Track } from '../types/music';
 import { apiRequest } from '../services/api';
+import { trackAnalyticsEvent } from '../services/analytics';
 import { audioEngine } from '../player/AudioEngine';
 import { getOfflineTrackRecord } from '../services/offlineStorage';
 import { extractPaletteFromArtwork, type AmbientPalette } from '../utils/colorExtractor';
@@ -219,6 +220,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => ({
 
     const isStale = () => get().playRequestSeq !== reqSeq || abortCtrl.signal.aborted;
 
+    trackAnalyticsEvent('sw_playback_requested', {
+      provider: track.provider,
+      playbackType: track.playbackType,
+    });
     claimPlaybackSession(track.title);
 
     void extractPaletteFromArtwork(track.artwork).then((palette) => {
