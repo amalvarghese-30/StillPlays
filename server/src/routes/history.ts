@@ -136,10 +136,10 @@ export async function historyRoutes(app: FastifyInstance): Promise<void> {
   });
 
   app.get('/api/preferences', { preHandler: [requireAuth] }, async (request) => {
-    let prefs = await UserPreferences.findOne({ userId: request.authUser!.userId }).lean();
+    const prefs = await UserPreferences.findOne({ userId: request.authUser!.userId }).lean();
     if (!prefs) {
       const created = await UserPreferences.create({ userId: request.authUser!.userId });
-      prefs = created.toObject();
+      return { preferences: created.toObject() };
     }
     return { preferences: prefs };
   });

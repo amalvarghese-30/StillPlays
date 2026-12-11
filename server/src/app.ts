@@ -156,12 +156,12 @@ export async function buildApp() {
       root: env.clientDistDir,
       prefix: '/',
       wildcard: false,
-      setHeaders: (reply, filePath) => {
+      setHeaders: (res, filePath) => {
         const base = path.basename(filePath);
         if (base === 'sw.js' || base === 'manifest.webmanifest' || base === 'index.html') {
-          reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
-          reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         }
       },
     });
