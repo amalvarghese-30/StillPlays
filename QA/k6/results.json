@@ -1,0 +1,52 @@
+[
+  {
+    "concurrency": 1,
+    "requests": 336,
+    "ok": 300,
+    "err": 36,
+    "rps": 134,
+    "p50Ms": 4.93,
+    "p95Ms": 11.08,
+    "p99Ms": 22.68
+  },
+  {
+    "concurrency": 5,
+    "requests": 1409,
+    "ok": 0,
+    "err": 1409,
+    "rps": 564,
+    "p50Ms": 8.47,
+    "p95Ms": 18.41,
+    "p99Ms": 26.69
+  },
+  {
+    "concurrency": 10,
+    "requests": 1739,
+    "ok": 0,
+    "err": 1739,
+    "rps": 696,
+    "p50Ms": 10.83,
+    "p95Ms": 28.95,
+    "p99Ms": 46.34
+  },
+  {
+    "concurrency": 25,
+    "requests": 1458,
+    "ok": 0,
+    "err": 1458,
+    "rps": 583,
+    "p50Ms": 36.72,
+    "p95Ms": 84.51,
+    "p99Ms": 102.42
+  },
+  {
+    "concurrency": 50,
+    "requests": 1698,
+    "ok": 0,
+    "err": 1698,
+    "rps": 679,
+    "p50Ms": 61.74,
+    "p95Ms": 129.17,
+    "p99Ms": 212.71
+  }
+]

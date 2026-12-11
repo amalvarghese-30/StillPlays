@@ -1,0 +1,41 @@
+# Dependencies & builds
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# Environment & secrets (never commit real secrets)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Logs & runtime data
+*.log
+npm-debug.log*
+storage/
+!storage/.gitkeep
+
+# Android / Gradle / Native builds
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+*.apk
+*.aab
+*.jks
+*.keystore
+local.properties
+
+# iOS / Xcode
+ios-app/Pods/
+ios-app/build/
+*.xcuserdata/
+DerivedData/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+client/test-results/
+.agents/
+.claude/

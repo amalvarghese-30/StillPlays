@@ -1,0 +1,150 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { Song } from '../models/Song.js';
+import { env } from '../config/env.js';
+import { providerRegistry } from '../providers/ProviderRegistry.js';
+import { ensureCachedAudioFile } from '../providers/youtube/YouTubeMusicPlayback.js';
+import { resolveSaavnVideoId } from '../providers/jiosaavn/JioSaavnPlayback.js';
+import { requireAuth } from '../middleware/auth.js';
+import { parseCompositeId } from './music.js';
+
+async function streamFileWithRanges(
+  filePath: string,
+  mimeType: string,
+  request: FastifyRequest,
+  reply: FastifyReply
+) {
+  let stat;
+  try {
+    stat = await fsp.stat(filePath);
+  } catch {
+    return reply.status(404).send({ error: 'Audio file missing on disk' });
+  }
+
+  const fileSize = stat.size;
+  const rangeHeader = request.headers.range;
+
+  if (rangeHeader) {
+    const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
+    if (!match) {
+      return reply.status(416).header('Content-Range', `bytes */${fileSize}`).send();
+    }
+    const start = match[1] ? Number(match[1]) : 0;
+    const end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
+
+    if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= fileSize) {
+      return reply.status(416).header('Content-Range', `bytes */${fileSize}`).send();
+    }
+
+    const chunkSize = end - start + 1;
+    const stream = fs.createReadStream(filePath, { start, end });
+    return reply
+      .code(206)
+      .headers({
+        'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': String(chunkSize),
+        'Content-Type': mimeType,
+        'Cache-Control': 'private, max-age=3600',
+      })
+      .send(stream);
+  }
+
+  const stream = fs.createReadStream(filePath);
+  return reply
+    .code(200)
+    .headers({
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(fileSize),
+      'Content-Type': mimeType,
+      'Cache-Control': 'private, max-age=3600',
+    })
+    .send(stream);
+}
+
+export async function streamRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/api/stream/:id/info', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = parseCompositeId(id);
+    if (!parsed) return reply.status(400).send({ error: 'Invalid track id' });
+
+    const provider = providerRegistry.get(parsed.provider);
+    if (!provider) return reply.status(404).send({ error: 'Provider not found' });
+
+    const source = await provider.getPlaybackSource(parsed.itemId);
+    return { source };
+  });
+
+  app.get('/api/stream/:id', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = parseCompositeId(id);
+    if (!parsed) {
+      return reply.status(400).send({ error: 'Invalid track id' });
+    }
+
+    if (parsed.provider === 'youtube' || parsed.provider === 'jiosaavn') {
+      const videoId =
+        parsed.provider === 'youtube'
+          ? parsed.itemId
+          : await resolveSaavnVideoId(parsed.itemId);
+
+      if (!videoId) {
+        return reply.status(404).send({ error: 'Audio stream unavailable for this track' });
+      }
+
+      try {
+        const cachedFilePath = await ensureCachedAudioFile(videoId);
+        return await streamFileWithRanges(cachedFilePath, 'audio/mp4', request, reply);
+      } catch (err) {
+        request.log.error({ err, videoId }, 'yt-dlp audio cache failed');
+        return reply.status(502).send({ error: 'Unable to prepare audio download for this track' });
+      }
+    }
+
+    if (parsed.provider !== 'local') {
+      return reply.status(403).send({
+        error: 'Streaming is not supported for this provider.',
+      });
+    }
+
+    const doc = await Song.findOne({
+      provider: 'local',
+      providerTrackId: parsed.itemId,
+    }).select('+localFileName');
+    if (!doc || !doc.localFileName) {
+      return reply.status(404).send({ error: 'Local audio file not found' });
+    }
+
+    const filePath = path.resolve(env.localMusicDir, doc.localFileName);
+    if (!filePath.startsWith(env.localMusicDir + path.sep)) {
+      return reply.status(403).send({ error: 'Access denied' });
+    }
+
+    return streamFileWithRanges(filePath, doc.mimeType || 'audio/mpeg', request, reply);
+  });
+
+  app.get('/api/artwork/:filename', async (request, reply) => {
+    const { filename } = request.params as { filename: string };
+    if (!/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(filename)) {
+      return reply.status(400).send({ error: 'Invalid artwork filename' });
+    }
+    const artPath = path.resolve(env.artworkDir, filename);
+    if (!artPath.startsWith(env.artworkDir + path.sep)) {
+      return reply.status(403).send({ error: 'Access denied' });
+    }
+    try {
+      await fsp.access(artPath);
+      const stream = fs.createReadStream(artPath);
+      return reply
+        .headers({
+          'Content-Type': 'image/jpeg',
+          'Cache-Control': 'private, max-age=86400',
+        })
+        .send(stream);
+    } catch {
+      return reply.status(404).send({ error: 'Artwork not found' });
+    }
+  });
+}

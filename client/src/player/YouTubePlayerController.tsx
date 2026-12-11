@@ -1,0 +1,351 @@
+import { useEffect, useRef } from 'react';
+import { audioEngine } from './AudioEngine';
+import { getPlaybackDeviceId, usePlayerStore } from '../stores/usePlayerStore';
+import { apiRequest } from '../services/api';
+
+declare global {
+  interface Window {
+    YT?: {
+      Player: new (
+        el: HTMLElement | string,
+        opts: {
+          height?: string;
+          width?: string;
+          videoId?: string;
+          playerVars?: Record<string, string | number>;
+          events?: {
+            onReady?: () => void;
+            onStateChange?: (e: { data: number }) => void;
+            onPlaybackRateChange?: (e: { data: number }) => void;
+            onError?: (e: { data: number }) => void;
+          };
+        }
+      ) => YTPlayerInstance;
+      PlayerState?: {
+        ENDED: number;
+        PLAYING: number;
+        PAUSED: number;
+        BUFFERING: number;
+      };
+    };
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+interface YTPlayerInstance {
+  loadVideoById: (opts: { videoId: string; startSeconds?: number }) => void;
+  playVideo: () => void;
+  pauseVideo: () => void;
+  stopVideo: () => void;
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  setVolume: (vol: number) => void;
+  mute: () => void;
+  unMute: () => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
+  setPlaybackQuality?: (suggestedQuality: string) => void;
+  setPlaybackRate?: (suggestedRate: number) => void;
+  getPlaybackRate?: () => number;
+}
+
+/**
+ * Persistent playback controller mounted once at app root.
+ * Keeps a visible, browser-compliant player dock when embedded streaming is active
+ * so Chrome/Safari never block autoplay, while using native <audio> for local & direct streams.
+ */
+export function PersistentPlaybackBridge() {
+  const ytHostRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
+  const pendingVideoRef = useRef<{ videoId: string; startSeconds: number } | null>(null);
+
+  const currentTrack = usePlayerStore((s) => s.currentTrack);
+  const sourceInfo = usePlayerStore((s) => s.sourceInfo);
+  const nowPlayingOpen = usePlayerStore((s) => s.nowPlayingOpen);
+  const setYtBridge = usePlayerStore((s) => s.setYtBridge);
+  const updateProgress = usePlayerStore((s) => s.updatePlaybackProgress);
+  const handleTrackEnded = usePlayerStore((s) => s.handleTrackEnded);
+  const setExternalPlayingState = usePlayerStore((s) => s.setExternalPlayingState);
+
+  const isEmbedActive =
+    Boolean(currentTrack) &&
+    (sourceInfo?.playbackType === 'youtube-embed' || currentTrack?.provider === 'youtube');
+
+  useEffect(() => {
+    const audio = audioEngine.getElement();
+
+    let lastMediaPosSync = 0;
+
+    const onTimeUpdate = () => {
+      if (usePlayerStore.getState().sourceInfo?.playbackType !== 'youtube-embed') {
+        const cur = audio.currentTime || 0;
+        const dur = audio.duration || 0;
+        updateProgress(cur, dur);
+        const now = Date.now();
+        if (now - lastMediaPosSync > 1000) {
+          lastMediaPosSync = now;
+          audioEngine.updateMediaSessionPosition(dur, cur, !audio.paused);
+        }
+      }
+    };
+    const onEnded = () => {
+      if (usePlayerStore.getState().sourceInfo?.playbackType !== 'youtube-embed') {
+        handleTrackEnded();
+      }
+    };
+    const onPlay = () => {
+      if (usePlayerStore.getState().sourceInfo?.playbackType !== 'youtube-embed') {
+        setExternalPlayingState(true);
+      }
+    };
+    const onPause = () => {
+      if (usePlayerStore.getState().sourceInfo?.playbackType !== 'youtube-embed') {
+        setExternalPlayingState(false);
+      }
+    };
+    const onError = () => {
+      if (!audioEngine.hasActiveSource()) return;
+      if (usePlayerStore.getState().sourceInfo?.playbackType !== 'youtube-embed') {
+        usePlayerStore.setState({
+          isPlaying: false,
+          isLoading: false,
+          errorMessage: 'Stream unavailable for this track.',
+        });
+      }
+    };
+
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('ended', onEnded);
+    audio.addEventListener('play', onPlay);
+    audio.addEventListener('pause', onPause);
+    audio.addEventListener('error', onError);
+
+    return () => {
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('pause', onPause);
+      audio.removeEventListener('error', onError);
+    };
+  }, [handleTrackEnded, setExternalPlayingState, updateProgress]);
+
+  useEffect(() => {
+    let pollTimer: number | null = null;
+
+    const createPlayer = () => {
+      if (!ytHostRef.current || ytPlayerRef.current || !window.YT?.Player) return;
+      ytPlayerRef.current = new window.YT.Player(ytHostRef.current, {
+        height: '100%',
+        width: '100%',
+        playerVars: {
+          autoplay: 1,
+          controls: 1,
+          modestbranding: 1,
+          playsinline: 1,
+          rel: 0,
+          enablejsapi: 1,
+          origin: window.location.origin,
+        },
+        events: {
+          onReady: () => {
+            ytPlayerRef.current?.setPlaybackRate?.(1);
+            if (pendingVideoRef.current) {
+              ytPlayerRef.current?.loadVideoById(pendingVideoRef.current);
+              pendingVideoRef.current = null;
+            }
+          },
+          onStateChange: (e) => {
+            const YTState = window.YT?.PlayerState;
+            if (!YTState) return;
+            if (e.data === YTState.PLAYING) {
+              ytPlayerRef.current?.setPlaybackRate?.(1);
+              setExternalPlayingState(true, 'playing');
+              const st = usePlayerStore.getState();
+              if (st.currentTrack) {
+                audioEngine.syncMediaSession(
+                  st.currentTrack,
+                  true,
+                  ytPlayerRef.current?.getDuration?.() || st.duration,
+                  ytPlayerRef.current?.getCurrentTime?.() || st.currentTime,
+                  {
+                    onPlay: () => void usePlayerStore.getState().play(),
+                    onPause: () => usePlayerStore.getState().pause(),
+                    onNext: () => void usePlayerStore.getState().playNext(),
+                    onPrev: () => void usePlayerStore.getState().playPrevious(),
+                    onSeek: (pos) => usePlayerStore.getState().seek(pos),
+                  }
+                );
+              }
+              if (pollTimer) window.clearInterval(pollTimer);
+              pollTimer = window.setInterval(() => {
+                if (document.hidden) return;
+                const p = ytPlayerRef.current;
+                if (p && usePlayerStore.getState().sourceInfo?.playbackType === 'youtube-embed') {
+                  if (p.getPlaybackRate && p.getPlaybackRate() !== 1) {
+                    p.setPlaybackRate?.(1);
+                  }
+                  updateProgress(p.getCurrentTime() || 0, p.getDuration() || 0);
+                }
+              }, 1000);
+            } else if (e.data === YTState.BUFFERING) {
+              setExternalPlayingState(false, 'buffering');
+            } else if (e.data === YTState.PAUSED) {
+              if (pollTimer) {
+                window.clearInterval(pollTimer);
+                pollTimer = null;
+              }
+              setExternalPlayingState(false, 'paused');
+              const st = usePlayerStore.getState();
+              if (st.currentTrack) {
+                audioEngine.syncMediaSession(st.currentTrack, false, st.duration, st.currentTime, {
+                  onPlay: () => void usePlayerStore.getState().play(),
+                  onPause: () => usePlayerStore.getState().pause(),
+                  onNext: () => void usePlayerStore.getState().playNext(),
+                  onPrev: () => void usePlayerStore.getState().playPrevious(),
+                  onSeek: (pos) => usePlayerStore.getState().seek(pos),
+                });
+              }
+            } else if (e.data === YTState.ENDED) {
+              if (pollTimer) window.clearInterval(pollTimer);
+              handleTrackEnded();
+            }
+          },
+          onPlaybackRateChange: (e) => {
+            if (e?.data && e.data !== 1) {
+              ytPlayerRef.current?.setPlaybackRate?.(1);
+            }
+          },
+          onError: (e) => {
+            const code = e?.data;
+            const msg =
+              code === 100
+                ? 'This track is private or no longer available.'
+                : code === 101 || code === 150 || code === 153
+                  ? 'Playback of this track is restricted by the rightsholder in embedded players.'
+                  : code === 2
+                    ? 'Invalid track identifier.'
+                    : code === 5
+                      ? 'Browser HTML5 player error. Tap Play to retry.'
+                      : 'This track could not be played via the embedded player.';
+            usePlayerStore.setState({
+              playbackStatus: code === 100 || code === 101 || code === 150 || code === 153 ? 'unavailable' : 'error',
+              isPlaying: false,
+              isLoading: false,
+              errorMessage: msg,
+            });
+          },
+        },
+      });
+    };
+
+    setYtBridge({
+      loadVideo: (videoId, startSeconds = 0) => {
+        if (ytPlayerRef.current?.loadVideoById) {
+          ytPlayerRef.current.loadVideoById({ videoId, startSeconds });
+        } else {
+          pendingVideoRef.current = { videoId, startSeconds };
+        }
+      },
+      play: () => ytPlayerRef.current?.playVideo?.(),
+      pause: () => ytPlayerRef.current?.pauseVideo?.(),
+      seek: (secs) => ytPlayerRef.current?.seekTo?.(secs, true),
+      setVolume: (vol) => ytPlayerRef.current?.setVolume?.(Math.round(vol * 100)),
+      setMuted: (muted) => (muted ? ytPlayerRef.current?.mute?.() : ytPlayerRef.current?.unMute?.()),
+      stop: () => ytPlayerRef.current?.stopVideo?.(),
+    });
+
+    if (window.YT?.Player) {
+      createPlayer();
+    } else {
+      const existing = document.getElementById('yt-iframe-api');
+      if (!existing) {
+        const script = document.createElement('script');
+        script.id = 'yt-iframe-api';
+        script.src = 'https://www.youtube.com/iframe_api';
+        script.async = true;
+        document.head.appendChild(script);
+      }
+      window.onYouTubeIframeAPIReady = () => createPlayer();
+    }
+
+    return () => {
+      if (pollTimer) window.clearInterval(pollTimer);
+    };
+  }, [handleTrackEnded, setExternalPlayingState, setYtBridge, updateProgress]);
+
+  // Single-device playback enforcement per user account (SSE + safety poll)
+  useEffect(() => {
+    const deviceId = getPlaybackDeviceId();
+    const es = new EventSource(`/api/playback/events?deviceId=${encodeURIComponent(deviceId)}`);
+
+    es.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data) as { type?: string; activeDeviceId?: string };
+        if (msg.type === 'PAUSED_BY_OTHER_DEVICE' && msg.activeDeviceId !== deviceId) {
+          usePlayerStore.getState().pauseForOtherDevice();
+        }
+      } catch {
+        // ignore malformed SSE event
+      }
+    };
+
+    const statusInterval = window.setInterval(() => {
+      if (!usePlayerStore.getState().isPlaying) return;
+      void apiRequest<{ isOwner: boolean }>(`/api/playback/status?deviceId=${encodeURIComponent(deviceId)}`)
+        .then((res) => {
+          if (!res.isOwner && usePlayerStore.getState().isPlaying) {
+            usePlayerStore.getState().pauseForOtherDevice();
+          }
+        })
+        .catch(() => {});
+    }, 15000);
+
+    return () => {
+      es.close();
+      window.clearInterval(statusInterval);
+    };
+  }, []);
+
+  // Native Android Foreground Service + Lock Screen MediaSession bridge
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  useEffect(() => {
+    const bridge = (
+      window as unknown as {
+        StillWorksNative?: {
+          updateMediaState?: (title: string, artist: string, album: string, playing: boolean) => void;
+          stopMediaService?: () => void;
+        };
+      }
+    ).StillWorksNative;
+    if (!bridge) return;
+
+    if (currentTrack && bridge.updateMediaState) {
+      bridge.updateMediaState(
+        currentTrack.title || 'StillWorks Play',
+        currentTrack.artist || 'StillWorks Music',
+        currentTrack.album || 'StillWorks Play',
+        isPlaying
+      );
+    } else if (!currentTrack && bridge.stopMediaService) {
+      bridge.stopMediaService();
+    }
+  }, [currentTrack, isPlaying]);
+
+  useEffect(() => {
+    const onNativeMediaAction = (e: Event) => {
+      const action = (e as CustomEvent<string>).detail;
+      const st = usePlayerStore.getState();
+      if (action === 'play' && !st.isPlaying) void st.togglePlayPause();
+      else if (action === 'pause' && st.isPlaying) void st.togglePlayPause();
+      else if (action === 'next') void st.playNext();
+      else if (action === 'prev') void st.playPrevious();
+    };
+    window.addEventListener('stillworks-media-action', onNativeMediaAction);
+    return () => window.removeEventListener('stillworks-media-action', onNativeMediaAction);
+  }, []);
+
+  return (
+    <div className="pointer-events-none fixed -bottom-[400px] -left-[400px] h-[200px] w-[200px] overflow-hidden opacity-0">
+      <div ref={ytHostRef} className="h-full w-full" />
+    </div>
+  );
+}
