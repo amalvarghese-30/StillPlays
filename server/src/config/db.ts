@@ -5,7 +5,8 @@ export async function connectDatabase(): Promise<void> {
   mongoose.set('strictQuery', true);
   await mongoose.connect(env.mongoUri, {
     serverSelectionTimeoutMS: 8000,
-    maxPoolSize: 15,
+    maxPoolSize: 50,
+    minPoolSize: 5,
   });
 }
 

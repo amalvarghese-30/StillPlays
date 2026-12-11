@@ -35,6 +35,7 @@ export async function playbackRoutes(app: FastifyInstance): Promise<void> {
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
+    reply.raw.flushHeaders?.();
     reply.raw.write(': connected\n\n');
 
     const subscriber: SseSubscriber = {

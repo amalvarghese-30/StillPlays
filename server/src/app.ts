@@ -22,6 +22,7 @@ import { adminRoutes } from './routes/admin.js';
 import { playbackRoutes } from './routes/playback.js';
 import { shareRoutes } from './routes/share.js';
 import { ErrorLog } from './models/ErrorLog.js';
+import { extractAuthUser } from './middleware/auth.js';
 
 export async function buildApp() {
   const app = Fastify({
@@ -85,8 +86,9 @@ export async function buildApp() {
   });
 
   await app.register(rateLimit, {
-    max: 300,
+    max: (request) => (extractAuthUser(request) ? 600 : 180),
     timeWindow: '1 minute',
+    keyGenerator: (request) => extractAuthUser(request)?.userId || request.ip,
   });
 
   await app.register(multipart, {

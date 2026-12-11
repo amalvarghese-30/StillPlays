@@ -98,7 +98,7 @@ export function AppShell() {
     };
 
     sendHeartbeat(0);
-    const id = window.setInterval(() => sendHeartbeat(15), 15_000);
+    const id = window.setInterval(() => sendHeartbeat(30), 30_000);
     return () => window.clearInterval(id);
   }, []);
 

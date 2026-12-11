@@ -7,6 +7,7 @@ import { ActiveSession } from '../models/AppActiveSession.js';
 import { Song } from '../models/Song.js';
 import { trackSnapshotZodSchema } from '../models/TrackSnapshot.js';
 import { extractAuthUser, requireAuth } from '../middleware/auth.js';
+import { providerCache } from '../services/CacheService.js';
 
 export async function historyRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/history', { preHandler: [requireAuth] }, async (request) => {
@@ -73,59 +74,90 @@ export async function historyRoutes(app: FastifyInstance): Promise<void> {
     let isGuest = true;
 
     if (signedIn) {
-      const userDoc = await User.findById(signedIn.userId).lean();
-      if (userDoc) {
-        displayName = userDoc.displayName || userDoc.username;
-        email = userDoc.email;
-        avatar = userDoc.avatar;
+      const cacheKey = `hb:user:${signedIn.userId}`;
+      let cachedUser = providerCache.get<{
+        displayName: string;
+        email?: string;
+        avatar?: string;
+      }>(cacheKey);
+
+      if (!cachedUser) {
+        const userDoc = await User.findById(signedIn.userId)
+          .select('displayName username email avatar')
+          .lean();
+        if (userDoc) {
+          cachedUser = {
+            displayName: userDoc.displayName || userDoc.username,
+            email: userDoc.email,
+            avatar: userDoc.avatar,
+          };
+          providerCache.set(cacheKey, cachedUser, 300_000);
+        }
+      }
+
+      if (cachedUser) {
+        displayName = cachedUser.displayName;
+        email = cachedUser.email;
+        avatar = cachedUser.avatar;
         isGuest = false;
-        await User.updateOne({ _id: userDoc._id }, { $set: { lastActiveAt: new Date() } }).catch(
-          () => {}
-        );
+        const activeKey = `hb:active:${signedIn.userId}`;
+        if (!providerCache.get<boolean>(activeKey)) {
+          providerCache.set(activeKey, true, 60_000);
+          void User.updateOne({ _id: signedIn.userId }, { $set: { lastActiveAt: new Date() } }).catch(
+            () => {}
+          );
+        }
       }
     }
 
-    await ActiveSession.findOneAndUpdate(
-      { sessionKey },
-      {
-        $set: {
-          sessionKey,
-          userId: effectiveUserId,
-          displayName,
-          email,
-          avatar,
-          isGuest,
-          currentTrack: track,
-          isPlaying,
-          lastSeenAt: new Date(),
+    const dbTasks: Array<Promise<unknown>> = [
+      ActiveSession.updateOne(
+        { sessionKey },
+        {
+          $set: {
+            sessionKey,
+            userId: effectiveUserId,
+            displayName,
+            email,
+            avatar,
+            isGuest,
+            currentTrack: track,
+            isPlaying,
+            lastSeenAt: new Date(),
+          },
         },
-      },
-      { upsert: true }
-    );
+        { upsert: true }
+      ),
+    ];
 
     if (isPlaying && deltaSeconds > 0 && track) {
       const recentCutoff = new Date(Date.now() - 30 * 60 * 1000);
-      const updated = await ListeningHistory.findOneAndUpdate(
-        {
-          userId: effectiveUserId,
-          provider: track.provider,
-          providerTrackId: track.providerTrackId,
-          playedAt: { $gte: recentCutoff },
-        },
-        { $inc: { durationListened: Math.round(deltaSeconds) } },
-        { sort: { playedAt: -1 } }
+      dbTasks.push(
+        ListeningHistory.findOneAndUpdate(
+          {
+            userId: effectiveUserId,
+            provider: track.provider,
+            providerTrackId: track.providerTrackId,
+            playedAt: { $gte: recentCutoff },
+          },
+          { $inc: { durationListened: Math.round(deltaSeconds) } },
+          { sort: { playedAt: -1 } }
+        ).then((updated) => {
+          if (!updated) {
+            return ListeningHistory.create({
+              userId: effectiveUserId,
+              provider: track.provider,
+              providerTrackId: track.providerTrackId,
+              trackSnapshot: track,
+              durationListened: Math.round(deltaSeconds),
+              completed: false,
+            });
+          }
+        })
       );
-      if (!updated) {
-        await ListeningHistory.create({
-          userId: effectiveUserId,
-          provider: track.provider,
-          providerTrackId: track.providerTrackId,
-          trackSnapshot: track,
-          durationListened: Math.round(deltaSeconds),
-          completed: false,
-        });
-      }
     }
+
+    await Promise.all(dbTasks);
 
     return { ok: true };
   });

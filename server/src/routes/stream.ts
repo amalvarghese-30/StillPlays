@@ -9,6 +9,7 @@ import { ensureCachedAudioFile } from '../providers/youtube/YouTubeMusicPlayback
 import { resolveSaavnVideoId } from '../providers/jiosaavn/JioSaavnPlayback.js';
 import { requireAuth } from '../middleware/auth.js';
 import { parseCompositeId } from './music.js';
+import { providerCache } from '../services/CacheService.js';
 
 async function streamFileWithRanges(
   filePath: string,
@@ -16,14 +17,16 @@ async function streamFileWithRanges(
   request: FastifyRequest,
   reply: FastifyReply
 ) {
-  let stat;
-  try {
-    stat = await fsp.stat(filePath);
-  } catch {
-    return reply.status(404).send({ error: 'Audio file missing on disk' });
+  let fileSize = providerCache.get<number>(`stream:stat:${filePath}`);
+  if (typeof fileSize !== 'number') {
+    try {
+      const stat = await fsp.stat(filePath);
+      fileSize = stat.size;
+      providerCache.set(`stream:stat:${filePath}`, fileSize, 30_000);
+    } catch {
+      return reply.status(404).send({ error: 'Audio file missing on disk' });
+    }
   }
-
-  const fileSize = stat.size;
   const rangeHeader = request.headers.range;
 
   if (rangeHeader) {
