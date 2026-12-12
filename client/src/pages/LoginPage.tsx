@@ -49,13 +49,16 @@ export function LoginPage() {
   const [videoReady, setVideoReady] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
+  const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+  const videoSrc = isMobileViewport ? '/back-mobile.mp4' : '/back.mp4';
+
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
     v.muted = true;
     v.defaultMuted = true;
     void v.play().catch(() => {});
-  }, []);
+  }, [videoSrc]);
 
   const ssoError = useMemo(() => {
     const code = new URLSearchParams(window.location.search).get('sso');
@@ -82,16 +85,23 @@ export function LoginPage() {
 
   return (
     <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-[#07070b] px-4 py-8 pt-safe pb-safe px-safe">
-      {/* Full-screen looping background video (back.mp4) with 7% black tint & instant dark fallback */}
+      {/* Full-screen looping background video (fast-start optimized) with 7% black tint & instant poster */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden bg-[#07070b]">
+        <img
+          src="/login-poster.jpg"
+          alt=""
+          className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-500 ${
+            videoReady ? 'opacity-0' : 'opacity-100'
+          }`}
+        />
         <video
           ref={videoRef}
           autoPlay
           loop
           muted
           playsInline
-          preload="auto"
-          poster="/login-bg-mobile.png"
+          preload="metadata"
+          poster="/login-poster.jpg"
           onLoadedData={() => setVideoReady(true)}
           onPlaying={() => setVideoReady(true)}
           onCanPlay={() => {
@@ -101,7 +111,7 @@ export function LoginPage() {
               void v.play().catch(() => {});
             }
           }}
-          src="/back.mp4"
+          src={videoSrc}
           className={`h-full w-full object-cover object-center transition-opacity duration-500 ${
             videoReady ? 'opacity-100' : 'opacity-0'
           }`}
