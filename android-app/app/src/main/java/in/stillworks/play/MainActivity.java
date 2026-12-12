@@ -40,7 +40,7 @@ public class MainActivity extends AppCompatActivity {
         public void onReceive(Context context, Intent intent) {
             String cmd = intent.getStringExtra(StillWorksMediaService.EXTRA_CMD);
             if (cmd != null && webView != null) {
-                String safeCmd = cmd.replaceAll("[^a-z]", "");
+                String safeCmd = cmd.replaceAll("[^a-z0-9:]", "");
                 webView.post(() -> webView.evaluateJavascript(
                         "window.dispatchEvent(new CustomEvent('stillworks-media-action',{detail:'" + safeCmd + "'}));",
                         null
@@ -219,6 +219,39 @@ public class MainActivity extends AppCompatActivity {
                 CustomTabsIntent customTabsIntent = new CustomTabsIntent.Builder().build();
                 customTabsIntent.launchUrl(MainActivity.this, Uri.parse("https://play.stillworks.in/api/auth/google?platform=android"));
             });
+        }
+
+        @JavascriptInterface
+        public void updateMediaState(String title, String artist, String album, boolean isPlaying) {
+            updateMediaState(title, artist, album, "", isPlaying, 0L, 0L);
+        }
+
+        @JavascriptInterface
+        public void updateMediaState(
+                String title,
+                String artist,
+                String album,
+                String artworkUrl,
+                boolean isPlaying,
+                long durationMs,
+                long positionMs
+        ) {
+            try {
+                Intent i = new Intent(MainActivity.this, StillWorksMediaService.class);
+                i.setAction(StillWorksMediaService.ACTION_UPDATE_STATE);
+                i.putExtra("title", title);
+                i.putExtra("artist", artist);
+                i.putExtra("album", album);
+                i.putExtra("artworkUrl", artworkUrl);
+                i.putExtra("isPlaying", isPlaying);
+                i.putExtra("durationMs", durationMs);
+                i.putExtra("positionMs", positionMs);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(i);
+                } else {
+                    startService(i);
+                }
+            } catch (Exception ignored) {}
         }
 
         @JavascriptInterface

@@ -42,7 +42,7 @@ export function MediaCard({
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
         <div className="absolute bottom-3 right-3 flex h-10 w-10 translate-y-2 items-center justify-center rounded-full bg-violet-500 text-white opacity-0 shadow-lg transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100">
-          <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+          <Play className="h-4 w-4 fill-current" />
         </div>
       </div>
       <p

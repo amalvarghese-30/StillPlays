@@ -168,7 +168,7 @@ export function TrackRow({
           {active && isPlaying ? (
             <Pause className="h-4 w-4 text-white" />
           ) : (
-            <Play className="h-4 w-4 translate-x-0.5 text-white" />
+            <Play className="h-4 w-4 text-white" />
           )}
         </div>
       </button>

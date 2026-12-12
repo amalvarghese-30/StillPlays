@@ -7,9 +7,9 @@ import {
   ChevronDown,
   Download,
   FileText,
-  Gauge,
   Heart,
   ListMusic,
+  Loader2,
   Moon,
   Pause,
   Play,
@@ -71,11 +71,10 @@ export function NowPlayingModal() {
   const visStyle = usePreferencesStore((s) => s.prefs.visualizerStyle);
   const setVisualizerStyle = usePreferencesStore((s) => s.setVisualizerStyle);
   const reducedMotion = usePreferencesStore((s) => s.prefs.reducedMotion);
-  const updatePreferences = usePreferencesStore((s) => s.updatePreferences);
-  const playbackSpeed = usePreferencesStore((s) => s.prefs.audioSettings.playbackSpeed || 1);
-  const updateAudioSettings = usePreferencesStore((s) => s.updateAudioSettings);
 
   const isDownloaded = useDownloadStore((s) => (track ? s.isDownloaded(track.id) : false));
+  const activeDownloads = useDownloadStore((s) => s.activeDownloads);
+  const isDownloading = Boolean(track && activeDownloads[track.id]);
   const downloadTrack = useDownloadStore((s) => s.downloadTrack);
 
   const sleepTimerEndsAt = usePlayerStore((s) => s.sleepTimerEndsAt);
@@ -233,7 +232,7 @@ export function NowPlayingModal() {
             </button>
           ) : (
             <p className="mt-0.5 text-xs font-medium text-white/80">
-              {track.audioQuality || 'Studio Audio'}
+              {track.audioQuality || 'High Quality'}
             </p>
           )}
         </div>
@@ -263,60 +262,119 @@ export function NowPlayingModal() {
 
       {/* Center Content (responsive portrait + landscape phone layout) */}
       {carMode ? (
-        <div className="relative z-10 mx-auto flex w-full max-w-xl flex-1 flex-col items-center justify-between px-6 py-6 text-center">
-          <div className="my-auto w-full space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-violet-300">
-              Car Mode
-            </p>
-            <h1 className="line-clamp-2 font-display text-3xl font-extrabold leading-tight text-white sm:text-4xl">
-              {track.title}
-            </h1>
-            <p className="truncate text-lg font-medium text-white/75">{track.artist}</p>
+        <div className="relative z-10 mx-auto flex w-full max-w-2xl flex-1 flex-col items-center justify-between overflow-hidden px-5 py-4 text-center sm:px-8 sm:py-6">
+          <div
+            className="pointer-events-none absolute inset-0 -z-10 opacity-75 transition-all duration-1000"
+            style={{
+              background: `radial-gradient(circle at 50% 28%, ${palette.accentHex || '#8b5cf6'}55, rgba(${palette.secondary.join(',')}, 0.42) 48%, transparent 82%)`,
+            }}
+          />
+          <div className="flex flex-col items-center gap-4 my-auto w-full">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.22em] text-violet-200 backdrop-blur-md">
+              <Car className="h-3.5 w-3.5" /> Car Play
+            </span>
+            <div className="relative">
+              <div
+                className="pointer-events-none absolute -inset-3 rounded-[2rem] opacity-65 blur-2xl transition-colors duration-700"
+                style={{ backgroundColor: palette.accentHex || '#8b5cf6' }}
+              />
+              <img
+                src={track.artwork || '/stillworks-play-logo.webp'}
+                alt={track.title}
+                className="relative h-40 w-40 rounded-3xl object-cover shadow-2xl ring-1 ring-white/15 sm:h-52 sm:w-52"
+              />
+            </div>
+            <div className="w-full max-w-md space-y-1">
+              <h1 className="line-clamp-2 font-display text-2xl font-extrabold leading-tight text-white sm:text-4xl">
+                {track.title}
+              </h1>
+              <button
+                type="button"
+                onClick={() => {
+                  setCarMode(false);
+                  setOpen(false);
+                  navigate(
+                    track.artistId
+                      ? `/artist/${encodeURIComponent(track.artistId)}`
+                      : `/search?q=${encodeURIComponent(track.artist)}`
+                  );
+                }}
+                className="mx-auto block max-w-full truncate text-base font-medium text-white/80 underline-offset-4 hover:text-white hover:underline sm:text-lg"
+              >
+                {track.artist}
+              </button>
+            </div>
+            <div className="w-full max-w-md px-2">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${progressPct}%`,
+                    backgroundColor: palette.accentHex || '#a855f7',
+                  }}
+                />
+              </div>
+              <div className="mt-1.5 flex justify-between text-xs tabular-nums text-white/65">
+                <span>{formatDuration(displayTime)}</span>
+                <span>{formatDuration(safeDuration)}</span>
+              </div>
+            </div>
           </div>
-          <div className="flex w-full items-center justify-center gap-6 py-6">
+          <div className="flex w-full items-center justify-center gap-5 py-3 sm:gap-7">
             <button
               type="button"
               onClick={() => void playPrevious()}
               aria-label="Previous track"
-              className="flex h-20 w-20 items-center justify-center rounded-full bg-white/15 text-white transition active:scale-95 hover:bg-white/25"
+              className="flex h-16 w-16 items-center justify-center rounded-full bg-white/15 text-white transition active:scale-90 hover:bg-white/25 sm:h-20 sm:w-20"
             >
-              <SkipBack className="h-9 w-9" />
+              <SkipBack className="h-8 w-8 sm:h-9 sm:w-9" />
             </button>
             <button
               type="button"
               onClick={() => void togglePlayPause()}
               aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="flex h-24 w-24 items-center justify-center rounded-full bg-white text-black shadow-2xl transition active:scale-95"
+              className="flex h-20 w-20 items-center justify-center rounded-full bg-white text-black shadow-2xl transition active:scale-90 sm:h-24 sm:w-24"
             >
-              {isPlaying ? <Pause className="h-11 w-11" /> : <Play className="h-11 w-11 translate-x-0.5" />}
+              {isPlaying ? <Pause className="h-10 w-10 fill-current sm:h-11 sm:w-11" /> : <Play className="h-10 w-10 fill-current sm:h-11 sm:w-11" />}
             </button>
             <button
               type="button"
               onClick={() => void playNext()}
               aria-label="Next track"
-              className="flex h-20 w-20 items-center justify-center rounded-full bg-white/15 text-white transition active:scale-95 hover:bg-white/25"
+              className="flex h-16 w-16 items-center justify-center rounded-full bg-white/15 text-white transition active:scale-90 hover:bg-white/25 sm:h-20 sm:w-20"
             >
-              <SkipForward className="h-9 w-9" />
+              <SkipForward className="h-8 w-8 sm:h-9 sm:w-9" />
             </button>
           </div>
-          <div className="flex items-center gap-4 pb-2">
+          <div className="flex flex-wrap items-center justify-center gap-3 pb-2">
+            <button
+              type="button"
+              onClick={toggleShuffle}
+              aria-label="Toggle shuffle"
+              className={`flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold transition active:scale-95 ${
+                shuffle ? 'bg-violet-600 text-white' : 'bg-white/10 text-white'
+              }`}
+            >
+              <Shuffle className="h-4 w-4" />
+              Shuffle
+            </button>
             <button
               type="button"
               onClick={() => void toggleLikeCurrent()}
               aria-label={track.liked ? 'Unlike song' : 'Like song'}
-              className={`flex h-14 items-center gap-2 rounded-full px-6 text-sm font-semibold transition active:scale-95 ${
+              className={`flex h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold transition active:scale-95 ${
                 track.liked ? 'bg-rose-500/25 text-rose-300' : 'bg-white/10 text-white'
               }`}
             >
-              <Heart className={`h-5 w-5 ${track.liked ? 'fill-current' : ''}`} />
+              <Heart className={`h-4 w-4 ${track.liked ? 'fill-current' : ''}`} />
               {track.liked ? 'Liked' : 'Like'}
             </button>
             <button
               type="button"
               onClick={() => setCarMode(false)}
-              className="flex h-14 items-center rounded-full bg-white/10 px-6 text-sm font-semibold text-white hover:bg-white/20"
+              className="flex h-12 items-center rounded-full bg-white/10 px-5 text-sm font-semibold text-white transition active:scale-95 hover:bg-white/20"
             >
-              Exit Car Mode
+              Exit Car Play
             </button>
           </div>
         </div>
@@ -438,9 +496,20 @@ export function NowPlayingModal() {
               <h1 className="line-clamp-2 font-display text-lg font-bold leading-snug tracking-tight sm:text-3xl">
                 {track.title}
               </h1>
-              <p className="mt-0.5 truncate text-sm font-medium text-white/75 sm:text-base">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  navigate(
+                    track.artistId
+                      ? `/artist/${encodeURIComponent(track.artistId)}`
+                      : `/search?q=${encodeURIComponent(track.artist)}`
+                  );
+                }}
+                className="mt-0.5 block max-w-full truncate text-left text-sm font-medium text-white/80 underline-offset-4 transition hover:text-violet-300 hover:underline sm:text-base"
+              >
                 {track.artist}
-              </p>
+              </button>
               {track.album && track.album !== 'Single' && (
                 <p className="truncate text-xs text-white/50">{track.album}</p>
               )}
@@ -539,7 +608,7 @@ export function NowPlayingModal() {
               ) : isPlaying ? (
                 <Pause className="h-6 w-6 fill-current sm:h-7 sm:w-7" />
               ) : (
-                <Play className="h-6 w-6 translate-x-0.5 fill-current sm:h-7 sm:w-7" />
+                <Play className="h-6 w-6 fill-current sm:h-7 sm:w-7" />
               )}
             </button>
 
@@ -596,7 +665,7 @@ export function NowPlayingModal() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => void openOutputSheet()}
@@ -609,37 +678,16 @@ export function NowPlayingModal() {
 
               <button
                 type="button"
-                onClick={() => {
-                  const steps = [0.75, 1, 1.25, 1.5, 2];
-                  const idx = steps.indexOf(playbackSpeed);
-                  const nextSpeed = steps[(idx + 1) % steps.length];
-                  void updateAudioSettings({ playbackSpeed: nextSpeed });
-                }}
-                title="Cycle playback speed (tap to reset to 1x)"
-                className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1.5 text-xs font-medium transition active:scale-95 hover:bg-white/20"
-              >
-                <Gauge className="h-3.5 w-3.5 text-violet-300" />
-                {playbackSpeed}x
-              </button>
-
-              <button
-                type="button"
                 onClick={cycleVisualizerMode}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium transition active:scale-95 hover:bg-white/20"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-violet-300" />
-                <span className="capitalize">{visStyle}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void updatePreferences({ reducedMotion: !reducedMotion })}
-                title="Toggle Canvas / Ambient Motion Battery Saver"
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium transition active:scale-95 ${
-                  reducedMotion ? 'bg-amber-500/20 text-amber-200' : 'bg-white/10 hover:bg-white/20'
+                aria-label="Switch ambience visualizer"
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition active:scale-95 ${
+                  visStyle !== 'ambient'
+                    ? 'bg-violet-500/30 text-violet-100 ring-1 ring-violet-400/40'
+                    : 'bg-white/10 hover:bg-white/20'
                 }`}
               >
-                {reducedMotion ? 'Saver On' : 'Canvas'}
+                <Sparkles className="h-3.5 w-3.5 text-violet-300" />
+                <span className="capitalize">{visStyle === 'ambient' ? 'Ambience' : visStyle}</span>
               </button>
 
               <button
@@ -683,12 +731,24 @@ export function NowPlayingModal() {
               <button
                 type="button"
                 onClick={() => void downloadTrack(track)}
-                disabled={isDownloaded}
-                title={isDownloaded ? 'Saved Offline' : 'Save for Offline'}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium transition active:scale-95 hover:bg-white/20 disabled:opacity-75"
+                disabled={isDownloaded || isDownloading}
+                title={isDownloaded ? 'Saved Offline' : isDownloading ? 'Saving...' : 'Save for Offline'}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-all duration-300 active:scale-95 ${
+                  isDownloaded
+                    ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40'
+                    : isDownloading
+                      ? 'bg-violet-500/25 text-violet-200 ring-1 ring-violet-400/40'
+                      : 'bg-white/10 hover:bg-white/20'
+                }`}
               >
-                <Download className="h-3.5 w-3.5" />
-                {isDownloaded ? 'Offline' : 'Save'}
+                {isDownloading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : isDownloaded ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                {isDownloading ? 'Saving...' : isDownloaded ? 'Saved' : 'Save'}
               </button>
             </div>
           </div>

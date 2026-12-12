@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Heart, Play, Radio, Sparkles, WifiOff } from 'lucide-react';
+import { Heart, Link2, ListMusic, Play, Radio, Sparkles, WifiOff, X } from 'lucide-react';
 import type { PlaylistSummary, Track } from '../types/music';
 import { apiRequest } from '../services/api';
+import { useAuthStore } from '../stores/useAuthStore';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { usePreferencesStore } from '../stores/usePreferencesStore';
 import { useDownloadStore } from '../stores/useDownloadStore';
@@ -10,6 +11,7 @@ import { getTimeGreeting } from '../utils/format';
 import { MediaCard } from '../components/common/MediaCard';
 import { TrackRow } from '../components/common/TrackRow';
 import { PlaylistPickerModal } from '../components/common/PlaylistPickerModal';
+import { ImportPlaylistSection } from '../components/playlists/ImportPlaylistSection';
 
 type HomeFilter = 'all' | 'music' | 'radio' | 'chill' | 'workout' | 'focus';
 
@@ -40,7 +42,9 @@ export function HomePage() {
   const [filter, setFilter] = useState<HomeFilter>('all');
   const [loading, setLoading] = useState(true);
   const [pickerTrack, setPickerTrack] = useState<Track | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
 
+  const user = useAuthStore((s) => s.user);
   const playTrack = usePlayerStore((s) => s.playTrack);
   const offlineMode = usePreferencesStore((s) => s.offlineMode);
   const offlineTracks = useDownloadStore((s) => s.offlineTracks);
@@ -76,6 +80,8 @@ export function HomePage() {
   }
 
   const featured = data?.featured;
+  const firstName = (user?.displayName || user?.username || '').trim().split(/\s+/)[0] || '';
+  const greetingText = firstName ? `${getTimeGreeting()}, ${firstName}` : getTimeGreeting();
   const pinnedIds = (() => {
     try {
       return new Set<string>(JSON.parse(localStorage.getItem('sw_pinned_playlists') || '[]'));
@@ -151,7 +157,7 @@ export function HomePage() {
               StillWorks Lounge
             </p>
             <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
-              {getTimeGreeting()}
+              {greetingText}
             </h1>
           </div>
           <button
@@ -183,7 +189,7 @@ export function HomePage() {
           ))}
         </div>
 
-        {/* Quick-Access 2-Column Top Grid */}
+        {/* Quick-Access 2-Column Top Grid + Import Playlist CTA */}
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
           <button
             type="button"
@@ -210,6 +216,19 @@ export function HomePage() {
               <span className="truncate text-sm font-semibold">{pl.name}</span>
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setImportModalOpen(true)}
+            className="sw-surface-card group relative flex items-center gap-3 overflow-hidden rounded-2xl border border-violet-400/25 bg-gradient-to-r from-violet-600/15 via-fuchsia-600/10 to-emerald-500/10 p-2 text-left transition active:scale-[0.98] hover:border-violet-400/50"
+          >
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white shadow-md transition-transform group-hover:scale-105">
+              <Link2 className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <span className="block truncate text-sm font-semibold">Import Playlist</span>
+              <span className="block truncate text-[11px] text-sw-muted">Bring your playlists</span>
+            </div>
+          </button>
         </div>
 
         {featured && (
@@ -362,6 +381,33 @@ export function HomePage() {
         </section>
       )}
 
+      {/* Your Playlists on Home */}
+      {playlists.length > 0 && (
+        <section>
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="font-display text-xl font-bold">Your Playlists</h2>
+            <button
+              type="button"
+              onClick={() => navigate('/playlists')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-300 hover:underline"
+            >
+              <ListMusic className="h-3.5 w-3.5" /> View All
+            </button>
+          </div>
+          <div className="flex gap-4 overflow-x-auto pb-2">
+            {playlists.slice(0, 10).map((pl) => (
+              <MediaCard
+                key={`home-pl-${pl.id}`}
+                title={pl.name}
+                subtitle={`${pl.trackCount} tracks`}
+                artwork={pl.artwork || '/stillworks-play-logo.webp'}
+                onClick={() => navigate(`/playlist/${pl.id}`)}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Heavy Rotation + New Discoveries */}
       {data && data.newDiscoveries.length > 0 && (
         <section>
@@ -403,6 +449,34 @@ export function HomePage() {
       )}
 
       <PlaylistPickerModal track={pickerTrack} onClose={() => setPickerTrack(null)} />
+
+      {importModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          onClick={() => setImportModalOpen(false)}
+        >
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" />
+          <div
+            className="relative z-10 w-full max-w-2xl animate-[swLogoBreathe_0.35s_ease-out]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(false)}
+              aria-label="Close import modal"
+              className="absolute right-4 top-4 z-20 rounded-full bg-black/40 p-2 text-white/80 hover:bg-black/60 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <ImportPlaylistSection
+              onImported={(pl) => {
+                setPlaylists((prev) => [pl, ...prev]);
+                window.setTimeout(() => setImportModalOpen(false), 900);
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

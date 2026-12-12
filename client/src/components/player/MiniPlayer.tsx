@@ -111,7 +111,7 @@ export function MiniPlayer() {
                 ) : isPlaying ? (
                   <Pause className="h-4 w-4 fill-current" />
                 ) : (
-                  <Play className="h-4 w-4 translate-x-0.5 fill-current" />
+                  <Play className="h-4 w-4 fill-current" />
                 )}
               </button>
               <button

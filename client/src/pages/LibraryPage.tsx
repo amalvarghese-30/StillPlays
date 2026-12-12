@@ -125,8 +125,7 @@ export function LibraryPage() {
           <div className="rounded-3xl border border-dashed border-white/10 p-8 text-center">
             <p className="text-sm font-medium">No local music files uploaded yet.</p>
             <p className="mt-1 text-xs text-sw-muted">
-              Upload MP3, FLAC, WAV, AAC, M4A, OGG, or OPUS tracks in Admin Studio for full lossless
-              streaming, Web Audio EQ, and offline downloads.
+              Add your personal audio files in Studio for high-fidelity streaming, custom equalizer presets, and offline listening.
             </p>
           </div>
         ) : (

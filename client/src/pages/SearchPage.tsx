@@ -37,14 +37,14 @@ export function SearchPage() {
   const playTrack = usePlayerStore((s) => s.playTrack);
 
   const MOOD_TILES = [
-    { label: 'Chill', query: 'chill lo-fi acoustic', gradient: 'from-cyan-700/80 to-slate-900' },
-    { label: 'Focus', query: 'instrumental focus study', gradient: 'from-indigo-700/80 to-slate-900' },
-    { label: 'Workout', query: 'high energy workout gym', gradient: 'from-rose-700/80 to-zinc-900' },
-    { label: 'Party', query: 'dance party hits', gradient: 'from-fuchsia-700/80 to-zinc-900' },
-    { label: 'Bollywood', query: 'bollywood hits hindi', gradient: 'from-amber-700/80 to-stone-900' },
-    { label: 'Indie', query: 'indie alternative', gradient: 'from-emerald-700/80 to-slate-900' },
-    { label: 'Late Night', query: 'late night r&b soul', gradient: 'from-violet-800/80 to-zinc-950' },
-    { label: 'Acoustic', query: 'acoustic unplugged', gradient: 'from-teal-700/80 to-slate-900' },
+    { label: 'Chill & Lo-Fi', subtitle: 'Soft beats & calm', query: 'chill lo-fi acoustic', gradient: 'from-cyan-600 via-sky-700 to-slate-900' },
+    { label: 'Deep Focus', subtitle: 'Study & instrumentals', query: 'instrumental focus study', gradient: 'from-indigo-600 via-violet-700 to-slate-900' },
+    { label: 'Workout Boost', subtitle: 'High energy & tempo', query: 'high energy workout gym', gradient: 'from-rose-600 via-orange-700 to-zinc-900' },
+    { label: 'Party Hits', subtitle: 'Dancefloor anthems', query: 'dance party hits', gradient: 'from-fuchsia-600 via-pink-700 to-zinc-900' },
+    { label: 'Bollywood', subtitle: 'Hindi chartbusters', query: 'bollywood hits hindi', gradient: 'from-amber-600 via-orange-700 to-stone-900' },
+    { label: 'Indie & Alt', subtitle: 'Fresh independent cuts', query: 'indie alternative', gradient: 'from-emerald-600 via-teal-700 to-slate-900' },
+    { label: 'Late Night', subtitle: 'R&B, soul & midnight', query: 'late night r&b soul', gradient: 'from-violet-700 via-purple-800 to-zinc-950' },
+    { label: 'Acoustic', subtitle: 'Unplugged & stripped', query: 'acoustic unplugged', gradient: 'from-teal-600 via-emerald-700 to-slate-900' },
   ];
 
   const removeHistoryItem = (id: string) => {
@@ -178,19 +178,20 @@ export function SearchPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap gap-1.5">
-          {(['all', 'songs', 'albums', 'artists', 'playlists'] as const).map((c) => (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[11px] font-medium text-sw-subtle">Showing:</span>
+          {(['all', 'songs', 'artists', 'albums', 'playlists'] as const).map((c) => (
             <button
               key={c}
               type="button"
               onClick={() => setCategory(c)}
-              className={`rounded-full px-4 py-1.5 text-xs font-semibold capitalize transition ${
+              className={`rounded-full px-3.5 py-1 text-xs font-semibold capitalize transition active:scale-95 ${
                 category === c
-                  ? 'bg-white text-black'
+                  ? 'bg-violet-600 text-white shadow-sm'
                   : 'bg-white/[0.06] text-sw-muted hover:text-white'
               }`}
             >
-              {c}
+              {c === 'all' ? 'All Results' : c}
             </button>
           ))}
         </div>
@@ -252,9 +253,11 @@ export function SearchPage() {
                   key={tile.label}
                   type="button"
                   onClick={() => setQuery(tile.query)}
-                  className={`relative flex h-24 items-end overflow-hidden rounded-2xl bg-gradient-to-br ${tile.gradient} p-4 text-left font-display text-base font-bold text-white shadow-sm transition active:scale-[0.98] hover:brightness-110`}
+                  className={`group relative flex h-28 flex-col justify-end overflow-hidden rounded-2xl bg-gradient-to-br ${tile.gradient} p-4 text-left text-white shadow-md transition active:scale-[0.98] hover:brightness-110`}
                 >
-                  {tile.label}
+                  <span className="pointer-events-none absolute -right-4 -top-4 h-16 w-16 rounded-full bg-white/15 blur-xl transition-transform duration-500 group-hover:scale-125" />
+                  <span className="font-display text-base font-bold leading-tight">{tile.label}</span>
+                  <span className="mt-0.5 text-[11px] text-white/75">{tile.subtitle}</span>
                 </button>
               ))}
             </div>

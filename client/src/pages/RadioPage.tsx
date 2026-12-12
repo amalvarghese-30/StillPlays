@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Play, Radio as RadioIcon } from 'lucide-react';
 import type { Track } from '../types/music';
 import { apiRequest } from '../services/api';
@@ -21,10 +21,11 @@ export function RadioPage() {
   const [title, setTitle] = useState('Daily Mix Radio');
   const [loading, setLoading] = useState(true);
   const [pickerTrack, setPickerTrack] = useState<Track | null>(null);
+  const tracklistRef = useRef<HTMLElement | null>(null);
 
   const playTrack = usePlayerStore((s) => s.playTrack);
 
-  const loadStation = async (mode: string, seed = '') => {
+  const loadStation = async (mode: string, seed = '', shouldScroll = false) => {
     setLoading(true);
     try {
       const res = await apiRequest<{ title: string; tracks: Track[] }>(
@@ -32,13 +33,18 @@ export function RadioPage() {
       );
       setTitle(res.title);
       setTracks(res.tracks);
+      if (shouldScroll) {
+        window.setTimeout(() => {
+          tracklistRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
+      }
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadStation('daily');
+    void loadStation('daily', '', false);
   }, []);
 
   return (
@@ -57,7 +63,7 @@ export function RadioPage() {
             type="button"
             onClick={() => {
               setActiveStation(st.id);
-              void loadStation(st.id);
+              void loadStation(st.id, '', true);
             }}
             className={`rounded-3xl border bg-gradient-to-br p-4 text-left transition ${st.color} ${
               activeStation === st.id
@@ -74,7 +80,7 @@ export function RadioPage() {
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (customSeed.trim()) void loadStation('custom', customSeed.trim());
+          if (customSeed.trim()) void loadStation('custom', customSeed.trim(), true);
         }}
         className="flex flex-wrap gap-2"
       >
@@ -93,7 +99,7 @@ export function RadioPage() {
         </button>
       </form>
 
-      <section className="space-y-4">
+      <section ref={tracklistRef} className="space-y-4 scroll-mt-4">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-xl font-bold">{title}</h2>
           {tracks.length > 0 && (

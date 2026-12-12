@@ -24,6 +24,7 @@ export function LyricsPanel({ track }: LyricsPanelProps) {
   const [copiedCard, setCopiedCard] = useState(false);
 
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,9 +59,11 @@ export function LyricsPanel({ track }: LyricsPanelProps) {
   }
 
   useEffect(() => {
-    if (activeLineRef.current) {
-      activeLineRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+    const el = activeLineRef.current;
+    const container = listContainerRef.current;
+    if (!el || !container) return;
+    const targetTop = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
+    container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
   }, [activeIdx]);
 
   const handleSave = async () => {
@@ -165,7 +168,7 @@ export function LyricsPanel({ track }: LyricsPanelProps) {
           </button>
         </div>
       ) : lyrics?.synced && lyrics.lines ? (
-        <div className="flex-1 space-y-3 overflow-y-auto pr-2 py-4">
+        <div ref={listContainerRef} className="relative flex-1 space-y-3 overflow-y-auto pr-2 py-4">
           {selectMode && (
             <div className="sticky top-0 z-10 flex items-center justify-between rounded-xl border border-violet-400/30 bg-[#12121a]/95 px-3 py-2 text-xs">
               <span className="text-violet-200">

@@ -49,6 +49,11 @@ export function PlaylistDetailPage() {
   const [enhancedTracks, setEnhancedTracks] = useState<Track[]>([]);
   const [enhancing, setEnhancing] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
+  const [addPanelOpen, setAddPanelOpen] = useState(false);
+  const [addQuery, setAddQuery] = useState('');
+  const [addResults, setAddResults] = useState<Track[]>([]);
+  const [addingTrackId, setAddingTrackId] = useState<string | null>(null);
+  const [addedTrackIds, setAddedTrackIds] = useState<Set<string>>(new Set());
 
   const playTrack = usePlayerStore((s) => s.playTrack);
   const toggleShuffle = usePlayerStore((s) => s.toggleShuffle);
@@ -72,6 +77,48 @@ export function PlaylistDetailPage() {
   useEffect(() => {
     load();
   }, [id]);
+
+  useEffect(() => {
+    const q = addQuery.trim();
+    if (!addPanelOpen || !q) {
+      setAddResults([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      apiRequest<{ songs?: Track[] }>(
+        `/api/search?q=${encodeURIComponent(q)}&type=songs&provider=youtube`
+      )
+        .then((res) => setAddResults((res.songs || []).slice(0, 8)))
+        .catch(() => setAddResults([]));
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [addPanelOpen, addQuery]);
+
+  const handleQuickAddTrack = async (t: Track) => {
+    if (!id || addingTrackId) return;
+    setAddingTrackId(t.id);
+    try {
+      await apiRequest(`/api/playlists/${id}/tracks`, {
+        method: 'POST',
+        body: JSON.stringify({
+          track: {
+            ...t,
+            album: t.album || 'Single',
+            artwork: t.artwork || '',
+            duration: Number.isFinite(t.duration) ? t.duration : 0,
+            playbackType: t.playbackType || 'youtube-embed',
+            playbackAvailability: t.playbackAvailability || 'embed',
+          },
+        }),
+      });
+      setAddedTrackIds((prev) => new Set(prev).add(t.id));
+      load();
+    } catch {
+      // ignore duplicate or validation error
+    } finally {
+      setAddingTrackId(null);
+    }
+  };
 
   const handleUpdate = async () => {
     if (!id) return;
@@ -316,6 +363,15 @@ export function PlaylistDetailPage() {
             )}
             <button
               type="button"
+              onClick={() => setAddPanelOpen((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition active:scale-95 ${
+                addPanelOpen ? 'bg-violet-600 text-white' : 'bg-white/10 hover:bg-white/20'
+              }`}
+            >
+              <Plus className="h-3.5 w-3.5" /> Add Songs
+            </button>
+            <button
+              type="button"
               onClick={() => setEditing((v) => !v)}
               className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-xs font-medium hover:bg-white/20"
             >
@@ -347,9 +403,73 @@ export function PlaylistDetailPage() {
         </div>
       </div>
 
+      {/* Quick Add Songs Panel (works for both created & imported playlists) */}
+      {addPanelOpen && (
+        <div className="sw-glass-panel space-y-3 rounded-3xl p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-sm font-bold">Add Songs to {playlist.name}</h2>
+            <button
+              type="button"
+              onClick={() => setAddPanelOpen(false)}
+              aria-label="Close add songs"
+              className="rounded-full p-1 text-sw-muted hover:bg-white/10"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sw-subtle" />
+            <input
+              type="search"
+              value={addQuery}
+              onChange={(e) => setAddQuery(e.target.value)}
+              placeholder="Search songs to add to this playlist..."
+              className="w-full rounded-xl border border-white/10 bg-white/5 py-2.5 pl-9 pr-3 text-xs text-sw-text outline-none focus:border-violet-400"
+            />
+          </div>
+          {addResults.length > 0 && (
+            <div className="max-h-64 space-y-1.5 overflow-y-auto">
+              {addResults.map((resTrack) => {
+                const isAdded = addedTrackIds.has(resTrack.id) || items.some((it) => it.track.id === resTrack.id);
+                return (
+                  <div
+                    key={`quick-add-${resTrack.id}`}
+                    className="flex items-center justify-between gap-3 rounded-2xl bg-white/5 px-3 py-2"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <img
+                        src={resTrack.artwork || '/stillworks-play-logo.webp'}
+                        alt={resTrack.title}
+                        className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                      />
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold">{resTrack.title}</p>
+                        <p className="truncate text-[11px] text-sw-muted">{resTrack.artist}</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isAdded || addingTrackId === resTrack.id}
+                      onClick={() => void handleQuickAddTrack(resTrack)}
+                      className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition active:scale-95 ${
+                        isAdded
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-violet-600 text-white hover:bg-violet-500'
+                      }`}
+                    >
+                      {isAdded ? 'Added' : addingTrackId === resTrack.id ? 'Adding...' : 'Add'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Find in Playlist + Sort Controls */}
       {items.length > 0 && (
-        <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#101016]/90 p-2.5 backdrop-blur-md">
+        <div className="sw-glass-panel sticky top-2 z-20 flex flex-wrap items-center justify-between gap-2 rounded-2xl p-2.5">
           <div className="relative min-w-[200px] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sw-subtle" />
             <input

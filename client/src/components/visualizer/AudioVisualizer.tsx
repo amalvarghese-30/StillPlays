@@ -170,9 +170,6 @@ export function AudioVisualizer({ mode, active = true, className = '' }: AudioVi
   return (
     <div className={`relative ${className}`}>
       <canvas ref={canvasRef} className="h-full w-full" />
-      <div className="pointer-events-none absolute bottom-1 right-2 text-[10px] font-medium text-white/45">
-        {hasWebAudio ? 'Live Web Audio FFT' : 'Artwork Ambient Motion'}
-      </div>
     </div>
   );
 }

@@ -84,10 +84,14 @@ describe('QA Phases 3, 4, 5 & 12: Player & UI Journeys', () => {
     expect(screen.getByText('QA Symphony')).toBeInTheDocument();
     expect(screen.getByText(/Playing from QA Playlist/i)).toBeInTheDocument();
 
-    // Car Mode toggle
+    // Car Play toggle & Artist click
     fireEvent.click(screen.getByRole('button', { name: 'Enter Car Mode' }));
-    expect(screen.getByText('Car Mode')).toBeInTheDocument();
+    expect(screen.getByText('Car Play')).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Exit Car Mode' })[0]);
+
+    // Speed & Canvas buttons removed
+    expect(screen.queryByTitle(/playback speed/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Canvas' })).not.toBeInTheDocument();
 
     // Sleep Timer sheet
     fireEvent.click(screen.getByTitle('Sleep timer'));
@@ -108,7 +112,7 @@ describe('QA Phases 3, 4, 5 & 12: Player & UI Journeys', () => {
     );
 
     expect(screen.getByText(/Browse by Mood/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Chill' }));
+    fireEvent.click(screen.getByRole('button', { name: /Chill & Lo-Fi/i }));
     const input = screen.getByPlaceholderText(/Search songs, artists/i) as HTMLInputElement;
     expect(input.value).toBe('chill lo-fi acoustic');
   });

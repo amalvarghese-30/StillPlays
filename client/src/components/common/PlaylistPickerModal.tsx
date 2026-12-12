@@ -33,6 +33,21 @@ export function PlaylistPickerModal({ track, onClose }: PlaylistPickerModalProps
 
   if (!track) return null;
 
+  const normalizeTrackPayload = (t: Track) => ({
+    ...t,
+    id: t.id || `${t.provider}:${t.providerTrackId}`,
+    providerTrackId: t.providerTrackId || t.id.split(':').slice(1).join(':') || t.id,
+    title: t.title || 'Untitled Track',
+    artist: t.artist || 'Unknown Artist',
+    album: t.album || 'Single',
+    artwork: t.artwork || '',
+    duration: Number.isFinite(t.duration) ? t.duration : 0,
+    playbackType: t.playbackType || 'youtube-embed',
+    playbackAvailability: t.playbackAvailability || 'embed',
+    downloadAvailability: t.downloadAvailability || 'unavailable',
+    lyricsAvailability: Boolean(t.lyricsAvailability),
+  });
+
   const addToPlaylist = async (playlistId: string) => {
     if (submitting) return;
     setSubmitting(true);
@@ -41,7 +56,7 @@ export function PlaylistPickerModal({ track, onClose }: PlaylistPickerModalProps
     try {
       await apiRequest(`/api/playlists/${playlistId}/tracks`, {
         method: 'POST',
-        body: JSON.stringify({ track }),
+        body: JSON.stringify({ track: normalizeTrackPayload(track) }),
       });
       setStatus('Added to playlist');
       setTimeout(onClose, 700);
@@ -61,7 +76,7 @@ export function PlaylistPickerModal({ track, onClose }: PlaylistPickerModalProps
     try {
       await apiRequest('/api/playlists', {
         method: 'POST',
-        body: JSON.stringify({ name: newName.trim(), tracks: [track] }),
+        body: JSON.stringify({ name: newName.trim(), tracks: [normalizeTrackPayload(track)] }),
       });
       setStatus('Created playlist & added track');
       setTimeout(onClose, 700);

@@ -160,8 +160,7 @@ export function DownloadsPage() {
       <div className="flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-xs text-sw-muted">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" />
         <p>
-          Offline device storage is available for tracks uploaded to your StillWorks Local Vault.
-          Saved tracks play directly from IndexedDB even when your connection is offline.
+          Offline playback is available for your saved tracks, so you can keep listening even without an internet connection.
         </p>
       </div>
 

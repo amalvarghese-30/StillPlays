@@ -307,11 +307,13 @@ export function PersistentPlaybackBridge() {
 
   // Native Android Foreground Service + Lock Screen MediaSession bridge
   const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const duration = usePlayerStore((s) => s.duration);
+  const currentTime = usePlayerStore((s) => s.currentTime);
   useEffect(() => {
     const bridge = (
       window as unknown as {
         StillWorksNative?: {
-          updateMediaState?: (title: string, artist: string, album: string, playing: boolean) => void;
+          updateMediaState?: (...args: unknown[]) => void;
           stopMediaService?: () => void;
         };
       }
@@ -319,25 +321,49 @@ export function PersistentPlaybackBridge() {
     if (!bridge) return;
 
     if (currentTrack && bridge.updateMediaState) {
-      bridge.updateMediaState(
-        currentTrack.title || 'StillWorks Play',
-        currentTrack.artist || 'StillWorks Music',
-        currentTrack.album || 'StillWorks Play',
-        isPlaying
-      );
+      let artUrl = currentTrack.artwork || '/icons/icon-512x512.png';
+      try {
+        artUrl = new URL(artUrl, window.location.origin).href;
+      } catch {
+        // keep artUrl
+      }
+      const durMs = Math.max(0, Math.round((duration || currentTrack.duration || 0) * 1000));
+      const posMs = Math.max(0, Math.round((currentTime || 0) * 1000));
+      if (bridge.updateMediaState.length >= 7) {
+        bridge.updateMediaState(
+          currentTrack.title || 'StillWorks Play',
+          currentTrack.artist || 'StillWorks Music',
+          currentTrack.album || 'StillWorks Play',
+          artUrl,
+          isPlaying,
+          durMs,
+          posMs
+        );
+      } else {
+        bridge.updateMediaState(
+          currentTrack.title || 'StillWorks Play',
+          currentTrack.artist || 'StillWorks Music',
+          currentTrack.album || 'StillWorks Play',
+          isPlaying
+        );
+      }
     } else if (!currentTrack && bridge.stopMediaService) {
       bridge.stopMediaService();
     }
-  }, [currentTrack, isPlaying]);
+  }, [currentTrack, isPlaying, duration]);
 
   useEffect(() => {
     const onNativeMediaAction = (e: Event) => {
       const action = (e as CustomEvent<string>).detail;
       const st = usePlayerStore.getState();
-      if (action === 'play' && !st.isPlaying) void st.togglePlayPause();
-      else if (action === 'pause' && st.isPlaying) void st.togglePlayPause();
+      if (action === 'play' && !st.isPlaying) void st.play();
+      else if (action === 'pause' && st.isPlaying) st.pause();
       else if (action === 'next') void st.playNext();
       else if (action === 'prev') void st.playPrevious();
+      else if (typeof action === 'string' && action.startsWith('seek:')) {
+        const ms = Number(action.slice(5));
+        if (Number.isFinite(ms)) st.seek(ms / 1000);
+      }
     };
     window.addEventListener('stillworks-media-action', onNativeMediaAction);
     return () => window.removeEventListener('stillworks-media-action', onNativeMediaAction);
