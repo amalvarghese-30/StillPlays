@@ -57,6 +57,7 @@ export function PersistentPlaybackBridge() {
   const ytHostRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const pendingVideoRef = useRef<{ videoId: string; startSeconds: number } | null>(null);
+  const fallbackAttemptedRef = useRef<Set<string>>(new Set());
 
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const sourceInfo = usePlayerStore((s) => s.sourceInfo);
@@ -219,18 +220,73 @@ export function PersistentPlaybackBridge() {
           },
           onError: (e) => {
             const code = e?.data;
+            const st = usePlayerStore.getState();
+            const track = st.currentTrack;
+            const isRestricted = code === 100 || code === 101 || code === 150 || code === 153;
+
+            if (isRestricted && track && !fallbackAttemptedRef.current.has(track.id)) {
+              fallbackAttemptedRef.current.add(track.id);
+              usePlayerStore.setState({
+                playbackStatus: 'loading',
+                isLoading: true,
+                errorMessage: null,
+              });
+              const qs = new URLSearchParams({
+                title: track.title || '',
+                artist: track.artist || '',
+                exclude: track.providerTrackId || '',
+              });
+              void apiRequest<{ found: boolean; track?: { id: string; provider: string; providerTrackId: string } }>(
+                `/api/songs/${encodeURIComponent(track.id)}/fallback?${qs.toString()}`
+              )
+                .then((res) => {
+                  if (res.found && res.track?.provider === 'youtube' && res.track.providerTrackId) {
+                    ytPlayerRef.current?.loadVideoById?.({
+                      videoId: res.track.providerTrackId,
+                      startSeconds: 0,
+                    });
+                    return;
+                  }
+                  if (usePlayerStore.getState().queue.length > 1) {
+                    usePlayerStore.setState({
+                      playbackStatus: 'unavailable',
+                      isPlaying: false,
+                      isLoading: false,
+                      errorMessage: 'This version is unavailable — skipping to next track.',
+                    });
+                    window.setTimeout(() => {
+                      void usePlayerStore.getState().playNext();
+                    }, 1500);
+                  } else {
+                    usePlayerStore.setState({
+                      playbackStatus: 'unavailable',
+                      isPlaying: false,
+                      isLoading: false,
+                      errorMessage: 'This track is currently unavailable for streaming.',
+                    });
+                  }
+                })
+                .catch(() => {
+                  usePlayerStore.setState({
+                    playbackStatus: 'unavailable',
+                    isPlaying: false,
+                    isLoading: false,
+                    errorMessage: 'This track is currently unavailable for streaming.',
+                  });
+                });
+              return;
+            }
+
             const msg =
-              code === 100
-                ? 'This track is private or no longer available.'
-                : code === 101 || code === 150 || code === 153
-                  ? 'Playback of this track is restricted by the rightsholder in embedded players.'
-                  : code === 2
-                    ? 'Invalid track identifier.'
-                    : code === 5
-                      ? 'Browser HTML5 player error. Tap Play to retry.'
-                      : 'This track could not be played via the embedded player.';
+              code === 100 || code === 101 || code === 150 || code === 153
+                ? 'This track is currently unavailable for streaming.'
+                : code === 2
+                  ? 'Invalid track identifier.'
+                  : code === 5
+                    ? 'Player error. Tap Play to retry.'
+                    : 'This track could not be played right now.';
             usePlayerStore.setState({
-              playbackStatus: code === 100 || code === 101 || code === 150 || code === 153 ? 'unavailable' : 'error',
+              playbackStatus: isRestricted ? 'unavailable' : 'error',
               isPlaying: false,
               isLoading: false,
               errorMessage: msg,

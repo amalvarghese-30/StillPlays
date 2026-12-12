@@ -139,6 +139,38 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
     return { liked: false };
   });
 
+  app.get('/api/songs/:id/fallback', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const query = request.query as { title?: string; artist?: string; exclude?: string };
+    const title = (query.title || '').trim();
+    const artist = (query.artist || '').split(',')[0].trim();
+    const excludeId = (query.exclude || '').trim();
+    if (!title) return reply.status(400).send({ error: 'Missing title' });
+
+    const ytProvider = providerRegistry.get('youtube');
+    if (ytProvider) {
+      const q = `${title} ${artist} audio`.trim();
+      const candidates = await ytProvider.searchSongs(q, 5).catch(() => []);
+      const alt = candidates.find(
+        (c) => c.providerTrackId && c.providerTrackId !== excludeId && c.id !== id
+      );
+      if (alt) {
+        return { found: true, track: alt };
+      }
+    }
+
+    const saavnProvider = providerRegistry.get('jiosaavn');
+    if (saavnProvider) {
+      const candidates = await saavnProvider.searchSongs(`${title} ${artist}`.trim(), 3).catch(() => []);
+      const alt = candidates.find((c) => c.playbackAvailability === 'full');
+      if (alt) {
+        return { found: true, track: alt };
+      }
+    }
+
+    return { found: false };
+  });
+
   app.get('/api/songs/:id/lyrics', { preHandler: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const query = request.query as { title?: string; artist?: string; duration?: string };
