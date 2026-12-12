@@ -139,6 +139,55 @@ export async function streamRoutes(app: FastifyInstance): Promise<void> {
     return streamFileWithRanges(filePath, doc.mimeType || 'audio/mpeg', request, reply);
   });
 
+  const ALLOWED_ART_HOSTS = [
+    'ytimg.com',
+    'googleusercontent.com',
+    'ggpht.com',
+    'saavncdn.com',
+    'mzstatic.com',
+    'scdn.co',
+    'stillworks.in',
+  ];
+
+  app.get('/api/artwork/proxy', async (request, reply) => {
+    const rawUrl = ((request.query as { url?: string }).url || '').trim();
+    if (!rawUrl) return reply.status(400).send({ error: 'Missing url' });
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return reply.status(400).send({ error: 'Invalid url' });
+    }
+    if (parsed.protocol !== 'https:') {
+      return reply.status(400).send({ error: 'HTTPS required' });
+    }
+    const host = parsed.hostname.toLowerCase();
+    const allowed = ALLOWED_ART_HOSTS.some((d) => host === d || host.endsWith('.' + d));
+    if (!allowed) {
+      return reply.status(403).send({ error: 'Artwork host not permitted' });
+    }
+    try {
+      const ac = new AbortController();
+      const timer = setTimeout(() => ac.abort(), 5000);
+      const upstream = await fetch(parsed.toString(), { signal: ac.signal });
+      clearTimeout(timer);
+      if (!upstream.ok) return reply.status(502).send({ error: 'Upstream artwork error' });
+      const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+      if (!contentType.startsWith('image/')) {
+        return reply.status(400).send({ error: 'Invalid artwork content-type' });
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      return reply
+        .headers({
+          'Content-Type': contentType,
+          'Cache-Control': 'public, max-age=86400',
+        })
+        .send(buf);
+    } catch {
+      return reply.status(502).send({ error: 'Artwork proxy failed' });
+    }
+  });
+
   app.get('/api/artwork/:filename', async (request, reply) => {
     const { filename } = request.params as { filename: string };
     if (!/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(filename)) {

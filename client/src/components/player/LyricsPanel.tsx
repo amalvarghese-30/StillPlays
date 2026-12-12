@@ -11,6 +11,7 @@ interface LyricsPanelProps {
 
 export function LyricsPanel({ track }: LyricsPanelProps) {
   const currentTime = usePlayerStore((s) => s.currentTime);
+  const duration = usePlayerStore((s) => s.duration);
   const seek = usePlayerStore((s) => s.seek);
 
   const [lyrics, setLyrics] = useState<LyricsData | null>(null);
@@ -25,12 +26,19 @@ export function LyricsPanel({ track }: LyricsPanelProps) {
 
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const plainContainerRef = useRef<HTMLDivElement | null>(null);
+  const userScrolledUntilRef = useRef<number>(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setEditing(false);
-    apiRequest<LyricsData>(`/api/songs/${encodeURIComponent(track.id)}/lyrics`)
+    const qs = new URLSearchParams({
+      title: track.title || '',
+      artist: track.artist || '',
+      duration: String(Math.round(track.duration || duration || 0)),
+    });
+    apiRequest<LyricsData>(`/api/songs/${encodeURIComponent(track.id)}/lyrics?${qs.toString()}`)
       .then((res) => {
         if (!cancelled) {
           setLyrics(res);
@@ -47,7 +55,7 @@ export function LyricsPanel({ track }: LyricsPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [track.id, track.provider]);
+  }, [track.id, track.provider, track.title, track.artist]);
 
   const currentMs = currentTime * 1000;
   let activeIdx = -1;
@@ -59,12 +67,33 @@ export function LyricsPanel({ track }: LyricsPanelProps) {
   }
 
   useEffect(() => {
+    if (Date.now() < userScrolledUntilRef.current) return;
     const el = activeLineRef.current;
     const container = listContainerRef.current;
     if (!el || !container) return;
     const targetTop = el.offsetTop - container.clientHeight / 2 + el.clientHeight / 2;
     container.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
   }, [activeIdx]);
+
+  // Smooth proportional auto-scroll for plain-text lyrics without LRC timestamps
+  const plainLines = !lyrics?.synced && lyrics?.plainText
+    ? lyrics.plainText.split('\n').map((l) => l.trim()).filter(Boolean)
+    : [];
+  const totalDur = duration || track.duration || 0;
+  const plainActiveIdx =
+    plainLines.length > 0 && totalDur > 0
+      ? Math.min(plainLines.length - 1, Math.floor((currentTime / totalDur) * plainLines.length))
+      : -1;
+
+  useEffect(() => {
+    if (Date.now() < userScrolledUntilRef.current) return;
+    const container = plainContainerRef.current;
+    if (!container || plainLines.length === 0 || totalDur <= 0) return;
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight);
+    if (maxScroll <= 0) return;
+    const ratio = Math.max(0, Math.min(1, currentTime / totalDur));
+    container.scrollTo({ top: maxScroll * ratio, behavior: 'smooth' });
+  }, [plainActiveIdx, plainLines.length, totalDur, currentTime]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -168,7 +197,16 @@ export function LyricsPanel({ track }: LyricsPanelProps) {
           </button>
         </div>
       ) : lyrics?.synced && lyrics.lines ? (
-        <div ref={listContainerRef} className="relative flex-1 space-y-3 overflow-y-auto pr-2 py-4">
+        <div
+          ref={listContainerRef}
+          onWheel={() => {
+            userScrolledUntilRef.current = Date.now() + 4500;
+          }}
+          onTouchMove={() => {
+            userScrolledUntilRef.current = Date.now() + 4500;
+          }}
+          className="relative flex-1 space-y-3 overflow-y-auto pr-2 py-4"
+        >
           {selectMode && (
             <div className="sticky top-0 z-10 flex items-center justify-between rounded-xl border border-violet-400/30 bg-[#12121a]/95 px-3 py-2 text-xs">
               <span className="text-violet-200">
@@ -221,10 +259,30 @@ export function LyricsPanel({ track }: LyricsPanelProps) {
           })}
         </div>
       ) : lyrics?.available && lyrics.plainText ? (
-        <div className="flex-1 overflow-y-auto pr-2 py-2">
-          <p className="whitespace-pre-line font-display text-base leading-loose text-white/85 sm:text-lg">
-            {lyrics.plainText}
-          </p>
+        <div
+          ref={plainContainerRef}
+          onWheel={() => {
+            userScrolledUntilRef.current = Date.now() + 4500;
+          }}
+          onTouchMove={() => {
+            userScrolledUntilRef.current = Date.now() + 4500;
+          }}
+          className="relative flex-1 space-y-2.5 overflow-y-auto pr-2 py-2"
+        >
+          {plainLines.map((line, i) => (
+            <p
+              key={`${i}-${line.slice(0, 12)}`}
+              className={`font-display text-base font-semibold leading-relaxed transition-colors duration-300 sm:text-lg ${
+                i === plainActiveIdx
+                  ? 'text-white'
+                  : i < plainActiveIdx
+                    ? 'text-white/45'
+                    : 'text-white/65'
+              }`}
+            >
+              {line}
+            </p>
+          ))}
           {lyrics.attribution && (
             <p className="mt-6 text-xs text-sw-subtle">{lyrics.attribution}</p>
           )}

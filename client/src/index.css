@@ -104,6 +104,26 @@
   animation: swAmbientDriftB 30s ease-in-out infinite;
 }
 
+@keyframes swStoryMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.sw-story-marquee {
+  display: flex;
+  width: max-content;
+  animation: swStoryMarquee 26s linear infinite;
+}
+
+.sw-story-marquee:hover,
+.sw-story-marquee:active {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sw-logo-animated,
   .sw-ambient-drift-a,

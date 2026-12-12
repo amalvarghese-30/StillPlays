@@ -93,10 +93,12 @@ describe('QA Phases 3, 4, 5 & 12: Player & UI Journeys', () => {
     expect(screen.queryByTitle(/playback speed/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Canvas' })).not.toBeInTheDocument();
 
-    // Sleep Timer sheet
+    // Sleep Timer sheet (glassmorphism + Custom Clock)
     fireEvent.click(screen.getByTitle('Sleep timer'));
     expect(screen.getByText('End of current track')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('15 minutes'));
+    fireEvent.click(screen.getByRole('button', { name: /Custom Time/i }));
+    expect(screen.getByText('Custom Sleep Clock')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Set \(/i }));
     expect(usePlayerStore.getState().sleepTimerEndsAt).not.toBeNull();
 
     // Share sheet with timestamp checkbox

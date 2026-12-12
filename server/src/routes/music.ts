@@ -141,6 +141,7 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/songs/:id/lyrics', { preHandler: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    const query = request.query as { title?: string; artist?: string; duration?: string };
     const parsed = parseCompositeId(id);
     if (!parsed) return reply.status(400).send({ error: 'Invalid song id' });
 
@@ -169,8 +170,63 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const provider = providerRegistry.get(parsed.provider);
-    if (!provider) return { available: false, synced: false, source: parsed.provider };
-    return provider.getLyrics(parsed.itemId);
+    const primaryResult = provider
+      ? await provider.getLyrics(parsed.itemId)
+      : { available: false, synced: false, source: parsed.provider };
+
+    if (primaryResult.synced) {
+      return primaryResult;
+    }
+
+    // Attempt free lrclib.net lookup for time-synced LRC lyrics
+    const trackTitle = (query.title || doc?.title || '').replace(/\s*\([^)]*\)|\s*\[[^\]]*\]/g, '').trim();
+    const artistName = (query.artist || doc?.artist || '').split(',')[0].trim();
+    if (trackTitle && artistName) {
+      try {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 2500);
+        const lrcUrl = new URL('https://lrclib.net/api/get');
+        lrcUrl.searchParams.set('track_name', trackTitle);
+        lrcUrl.searchParams.set('artist_name', artistName);
+        if (query.duration && Number(query.duration) > 0) {
+          lrcUrl.searchParams.set('duration', String(Math.round(Number(query.duration))));
+        }
+        const resp = await fetch(lrcUrl.toString(), {
+          headers: { 'User-Agent': 'StillWorksPlay/1.2 (https://play.stillworks.in)' },
+          signal: ac.signal,
+        });
+        clearTimeout(timer);
+        if (resp.ok) {
+          const data = (await resp.json()) as { syncedLyrics?: string; plainLyrics?: string };
+          if (data.syncedLyrics) {
+            const lrcLines = parseLrc(data.syncedLyrics);
+            if (lrcLines.length > 0) {
+              return {
+                available: true,
+                synced: true,
+                source: 'lrclib',
+                lines: lrcLines,
+                plainText: lrcLines.map((l) => l.text).join('\n'),
+                attribution: 'Synced Lyrics',
+              };
+            }
+          }
+          if (!primaryResult.available && data.plainLyrics) {
+            return {
+              available: true,
+              synced: false,
+              source: 'lrclib',
+              plainText: data.plainLyrics,
+              attribution: 'Lyrics',
+            };
+          }
+        }
+      } catch {
+        // fall through to primaryResult
+      }
+    }
+
+    return primaryResult;
   });
 
   app.put('/api/songs/:id/lyrics', { preHandler: [requireAuth] }, async (request, reply) => {

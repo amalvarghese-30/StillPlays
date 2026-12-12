@@ -110,7 +110,7 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   },
 
   setVisualizerStyle: async (style) => {
-    await get().updatePreferences({ visualizerStyle: style });
+    await get().updatePreferences({ visualizerStyle: style, visualizerEnabled: true });
   },
 
   setOfflineMode: (val) => set({ offlineMode: val }),

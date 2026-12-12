@@ -124,26 +124,26 @@ export function AudioVisualizer({ mode, active = true, className = '' }: AudioVi
       } else if (mode === 'circular') {
         const cx = w / 2;
         const cy = h / 2;
-        const baseR = Math.min(w, h) * 0.35;
-        const spokes = 48;
+        const baseR = Math.min(w, h) * 0.36;
+        const spokes = 56;
         const spinOffset = isAnimating && !reducedMotion ? ts * 0.0005 : 0;
 
         for (let i = 0; i < spokes; i++) {
           const angle = (i / spokes) * Math.PI * 2 - Math.PI / 2 + spinOffset;
-          let norm = 0.08;
+          let norm = 0.14;
           if (realAudio && freq) {
             const idx = Math.min(freq.length - 1, Math.floor((i / spokes) * (freq.length * 0.68)));
-            norm = freq[idx] / 255;
+            norm = Math.max(0.1, freq[idx] / 255);
           } else if (isAnimating && !reducedMotion) {
-            norm = 0.16 + 0.28 * Math.abs(Math.sin(ts * 0.0024 + i * 0.42));
+            norm = 0.2 + 0.3 * Math.abs(Math.sin(ts * 0.0024 + i * 0.42));
           }
           const r1 = baseR;
-          const r2 = baseR + norm * Math.min(w, h) * 0.14;
+          const r2 = baseR + norm * Math.min(w, h) * 0.16;
 
           ctx.beginPath();
-          ctx.lineWidth = 2.5 * dpr;
+          ctx.lineWidth = 3 * dpr;
           ctx.lineCap = 'round';
-          ctx.strokeStyle = i % 2 === 0 ? highlight : 'rgba(255,255,255,0.65)';
+          ctx.strokeStyle = i % 2 === 0 ? highlight : accent;
           ctx.moveTo(cx + Math.cos(angle) * r1, cy + Math.sin(angle) * r1);
           ctx.lineTo(cx + Math.cos(angle) * r2, cy + Math.sin(angle) * r2);
           ctx.stroke();

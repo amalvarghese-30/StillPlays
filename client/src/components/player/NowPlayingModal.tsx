@@ -5,6 +5,7 @@ import {
   Car,
   Check,
   ChevronDown,
+  Clock,
   Download,
   FileText,
   Heart,
@@ -84,6 +85,12 @@ export function NowPlayingModal() {
   const [showLyrics, setShowLyrics] = useState(false);
   const [carMode, setCarMode] = useState(false);
   const [sleepSheetOpen, setSleepSheetOpen] = useState(false);
+  const [customSleepOpen, setCustomSleepOpen] = useState(false);
+  const [customHours, setCustomHours] = useState(0);
+  const [customMinutes, setCustomMinutes] = useState(25);
+  const [clockDialTarget, setClockDialTarget] = useState<'hours' | 'minutes'>('minutes');
+  const [modeFlash, setModeFlash] = useState<string | null>(null);
+  const modeFlashTimerRef = useRef<number | null>(null);
   const [outputSheetOpen, setOutputSheetOpen] = useState(false);
   const [shareSheetOpen, setShareSheetOpen] = useState(false);
   const [shareAtTimestamp, setShareAtTimestamp] = useState(false);
@@ -165,29 +172,46 @@ export function NowPlayingModal() {
     const idx = VIS_MODES.indexOf(visStyle);
     const next = VIS_MODES[(idx + 1) % VIS_MODES.length];
     void setVisualizerStyle(next);
+    if (modeFlashTimerRef.current) window.clearTimeout(modeFlashTimerRef.current);
+    setModeFlash(next);
+    modeFlashTimerRef.current = window.setTimeout(() => setModeFlash(null), 1600);
   };
 
   return (
     <div className="fixed inset-0 z-50 flex h-dvh w-full flex-col overflow-hidden bg-sw-obsidian text-white pt-safe pb-safe px-safe">
-      {/* Dynamic Artwork Ambient Backdrop */}
+      {/* Dynamic Artwork Ambient Backdrop (auto-adaptive to cover poster colors) */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 transition-all duration-1000"
         style={{
-          background: `radial-gradient(circle at 30% 25%, rgba(${palette.primary.join(',')}, 0.55), transparent 60%), radial-gradient(circle at 75% 70%, rgba(${palette.tertiary.join(',')}, 0.42), transparent 65%), linear-gradient(180deg, rgba(10,9,18,0.85) 0%, #07060c 100%)`,
+          background: `radial-gradient(circle at 28% 22%, rgba(${palette.primary.join(',')}, 0.72), transparent 58%), radial-gradient(circle at 76% 74%, rgba(${palette.tertiary.join(',')}, 0.58), transparent 62%), radial-gradient(circle at 50% 50%, rgba(${palette.secondary.join(',')}, 0.45), transparent 72%), linear-gradient(180deg, rgba(10,9,18,0.68) 0%, #07060c 100%)`,
         }}
+      />
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute -left-24 -top-24 h-80 w-80 rounded-full opacity-55 blur-3xl transition-colors duration-1000 ${
+          !reducedMotion && isPlaying ? 'sw-ambient-drift-a' : ''
+        }`}
+        style={{ backgroundColor: palette.accentHex || `rgb(${palette.primary.join(',')})` }}
+      />
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute -bottom-24 -right-24 h-96 w-96 rounded-full opacity-45 blur-3xl transition-colors duration-1000 ${
+          !reducedMotion && isPlaying ? 'sw-ambient-drift-b' : ''
+        }`}
+        style={{ backgroundColor: `rgb(${palette.tertiary.join(',')})` }}
       />
       {track.artwork && (
         <img
           src={track.artwork}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-20 blur-3xl transition-opacity duration-1000"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover opacity-25 blur-3xl transition-opacity duration-1000"
         />
       )}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/35 via-black/45 to-black/85"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/20 via-black/30 to-black/75"
       />
 
       {/* Header (dedicated swipe-down handle) */}
@@ -433,11 +457,20 @@ export function NowPlayingModal() {
                   className="pointer-events-none absolute -right-12 z-0 h-28 w-28 rounded-2xl object-cover opacity-55 shadow-lg transition-opacity"
                 />
               )}
+              {visStyle === 'ambient' && (
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute -inset-4 z-0 rounded-[2rem] opacity-65 blur-2xl transition-colors duration-1000 ${
+                    isPlaying && !reducedMotion ? 'animate-pulse' : ''
+                  }`}
+                  style={{ backgroundColor: palette.accentHex || `rgb(${palette.primary.join(',')})` }}
+                />
+              )}
               {visStyle === 'circular' && (
                 <AudioVisualizer
                   mode="circular"
                   active={open}
-                  className="pointer-events-none absolute inset-0 z-0 scale-[1.42]"
+                  className="pointer-events-none absolute inset-0 z-0 scale-[1.52]"
                 />
               )}
 
@@ -458,7 +491,11 @@ export function NowPlayingModal() {
                   alt={track.title}
                   className="h-full w-full object-cover"
                 />
-                <div className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-medium text-white/85 backdrop-blur-md opacity-0 transition group-hover:opacity-100">
+                <div
+                  className={`absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[10px] font-semibold capitalize text-white/90 backdrop-blur-md transition-opacity ${
+                    modeFlash ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  }`}
+                >
                   <Sparkles className="h-3 w-3 text-violet-300" />
                   {visStyle}
                 </div>
@@ -756,53 +793,253 @@ export function NowPlayingModal() {
       </div>
       )}
 
-      {/* Sleep Timer Sheet */}
+      {/* Sleep Timer Sheet (Glassmorphism UI + Custom Clock Picker) */}
       {sleepSheetOpen && (
-        <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 p-4 sm:items-center" onClick={() => setSleepSheetOpen(false)}>
-          <div className="w-full max-w-sm rounded-3xl border border-white/15 bg-[#121218] p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 p-4 backdrop-blur-sm sm:items-center"
+          onClick={() => {
+            setSleepSheetOpen(false);
+            setCustomSleepOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl border border-white/20 bg-white/10 p-5 text-white shadow-[0_24px_64px_rgba(0,0,0,0.65)] backdrop-blur-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-display text-base font-bold">Sleep Timer</h3>
-              <button type="button" onClick={() => setSleepSheetOpen(false)} aria-label="Close sleep timer" className="rounded-full p-1 text-white/60 hover:bg-white/10">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {([5, 10, 15, 30, 45, 60] as const).map((mins) => (
-                <button
-                  key={mins}
-                  type="button"
-                  onClick={() => {
-                    setSleepTimer(mins);
-                    setSleepSheetOpen(false);
-                  }}
-                  className="rounded-xl bg-white/5 px-3 py-2.5 text-sm font-medium text-white hover:bg-violet-500/25"
-                >
-                  {mins === 60 ? '1 hour' : `${mins} minutes`}
-                </button>
-              ))}
+              <div className="flex items-center gap-2">
+                <Moon className="h-4 w-4 text-violet-300" />
+                <h3 className="font-display text-base font-bold">
+                  {customSleepOpen ? 'Custom Sleep Clock' : 'Sleep Timer'}
+                </h3>
+              </div>
               <button
                 type="button"
                 onClick={() => {
-                  setSleepTimer('end-of-track');
                   setSleepSheetOpen(false);
+                  setCustomSleepOpen(false);
                 }}
-                className="col-span-2 rounded-xl bg-white/5 px-3 py-2.5 text-sm font-medium text-white hover:bg-violet-500/25"
+                aria-label="Close sleep timer"
+                className="rounded-full bg-white/10 p-1.5 text-white/75 transition hover:bg-white/20 hover:text-white"
               >
-                End of current track
+                <X className="h-4 w-4" />
               </button>
-              {(sleepTimerEndsAt || sleepAfterTrack) && (
+            </div>
+
+            {customSleepOpen ? (
+              <div className="space-y-4">
+                {/* Interactive Analog Clock Dial */}
+                <div className="flex flex-col items-center">
+                  <div className="mb-2 flex items-center gap-2 rounded-full bg-black/25 p-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setClockDialTarget('hours')}
+                      className={`rounded-full px-3 py-1 font-semibold transition ${
+                        clockDialTarget === 'hours' ? 'bg-violet-500 text-white' : 'text-white/70'
+                      }`}
+                    >
+                      Hours ({customHours})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setClockDialTarget('minutes')}
+                      className={`rounded-full px-3 py-1 font-semibold transition ${
+                        clockDialTarget === 'minutes' ? 'bg-violet-500 text-white' : 'text-white/70'
+                      }`}
+                    >
+                      Minutes ({String(customMinutes).padStart(2, '0')})
+                    </button>
+                  </div>
+
+                  <svg viewBox="0 0 200 200" className="h-48 w-48 select-none">
+                    <circle
+                      cx="100"
+                      cy="100"
+                      r="90"
+                      fill="rgba(12,10,24,0.45)"
+                      stroke="rgba(255,255,255,0.2)"
+                      strokeWidth="2"
+                    />
+                    {/* Clock hour/minute markers */}
+                    {Array.from({ length: 12 }, (_, idx) => {
+                      const val = clockDialTarget === 'hours' ? idx : idx * 5;
+                      const angle = ((idx * 30 - 90) * Math.PI) / 180;
+                      const x = 100 + Math.cos(angle) * 70;
+                      const y = 100 + Math.sin(angle) * 70;
+                      const isActive =
+                        clockDialTarget === 'hours'
+                          ? customHours % 12 === idx
+                          : Math.round(customMinutes / 5) * 5 === val || (val === 0 && customMinutes === 0);
+                      return (
+                        <g
+                          key={idx}
+                          className="cursor-pointer"
+                          onClick={() => {
+                            if (clockDialTarget === 'hours') {
+                              setCustomHours(idx);
+                            } else {
+                              setCustomMinutes(val);
+                            }
+                          }}
+                        >
+                          <circle
+                            cx={x}
+                            cy={y}
+                            r="14"
+                            fill={isActive ? '#8b5cf6' : 'rgba(255,255,255,0.08)'}
+                          />
+                          <text
+                            x={x}
+                            y={y + 4}
+                            textAnchor="middle"
+                            fontSize="11"
+                            fontWeight="700"
+                            fill="#ffffff"
+                          >
+                            {clockDialTarget === 'hours' ? idx : String(val).padStart(2, '0')}
+                          </text>
+                        </g>
+                      );
+                    })}
+                    {/* Hour Hand */}
+                    <line
+                      x1="100"
+                      y1="100"
+                      x2={100 + Math.cos((((customHours % 12) * 30 + customMinutes * 0.5 - 90) * Math.PI) / 180) * 42}
+                      y2={100 + Math.sin((((customHours % 12) * 30 + customMinutes * 0.5 - 90) * Math.PI) / 180) * 42}
+                      stroke="#c4b5fd"
+                      strokeWidth="4"
+                      strokeLinecap="round"
+                    />
+                    {/* Minute Hand */}
+                    <line
+                      x1="100"
+                      y1="100"
+                      x2={100 + Math.cos(((customMinutes * 6 - 90) * Math.PI) / 180) * 56}
+                      y2={100 + Math.sin(((customMinutes * 6 - 90) * Math.PI) / 180) * 56}
+                      stroke="#ffffff"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                    />
+                    <circle cx="100" cy="100" r="4.5" fill="#a855f7" />
+                  </svg>
+                </div>
+
+                {/* Fine Hour & Minute Steppers */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-2xl border border-white/15 bg-white/5 p-2.5 text-center">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-white/60">Hours</p>
+                    <div className="mt-1 flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCustomHours((h) => Math.max(0, h - 1))}
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-sm font-bold hover:bg-white/20"
+                      >
+                        -
+                      </button>
+                      <span className="w-7 text-lg font-bold tabular-nums">{customHours}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCustomHours((h) => Math.min(12, h + 1))}
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-sm font-bold hover:bg-white/20"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                  <div className="rounded-2xl border border-white/15 bg-white/5 p-2.5 text-center">
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-white/60">Minutes</p>
+                    <div className="mt-1 flex items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCustomMinutes((m) => (m - 1 + 60) % 60)}
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-sm font-bold hover:bg-white/20"
+                      >
+                        -
+                      </button>
+                      <span className="w-7 text-lg font-bold tabular-nums">{String(customMinutes).padStart(2, '0')}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCustomMinutes((m) => (m + 1) % 60)}
+                        className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-sm font-bold hover:bg-white/20"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCustomSleepOpen(false)}
+                    className="flex-1 rounded-full border border-white/15 bg-white/10 py-2.5 text-xs font-semibold hover:bg-white/20"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={customHours * 60 + customMinutes <= 0}
+                    onClick={() => {
+                      const total = customHours * 60 + customMinutes;
+                      if (total > 0) {
+                        setSleepTimer(total);
+                        setCustomSleepOpen(false);
+                        setSleepSheetOpen(false);
+                      }
+                    }}
+                    className="flex-1 rounded-full bg-violet-600 py-2.5 text-xs font-semibold text-white shadow-lg transition hover:bg-violet-500 disabled:opacity-50"
+                  >
+                    Set ({customHours > 0 ? `${customHours}h ` : ''}{customMinutes}m)
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                {([5, 10, 15, 30, 45, 60] as const).map((mins) => (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() => {
+                      setSleepTimer(mins);
+                      setSleepSheetOpen(false);
+                    }}
+                    className="rounded-2xl border border-white/10 bg-white/10 px-3 py-2.5 text-sm font-medium text-white backdrop-blur-md transition active:scale-95 hover:bg-violet-500/30"
+                  >
+                    {mins === 60 ? '1 hour' : `${mins} minutes`}
+                  </button>
+                ))}
                 <button
                   type="button"
                   onClick={() => {
-                    setSleepTimer(null);
+                    setSleepTimer('end-of-track');
                     setSleepSheetOpen(false);
                   }}
-                  className="col-span-2 rounded-xl bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/25"
+                  className="col-span-2 rounded-2xl border border-white/10 bg-white/10 px-3 py-2.5 text-sm font-medium text-white backdrop-blur-md transition active:scale-95 hover:bg-violet-500/30"
                 >
-                  Turn off timer
+                  End of current track
                 </button>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomSleepOpen(true)}
+                  className="col-span-2 inline-flex items-center justify-center gap-2 rounded-2xl border border-violet-400/35 bg-violet-500/20 px-3 py-2.5 text-sm font-semibold text-violet-100 backdrop-blur-md transition active:scale-95 hover:bg-violet-500/35"
+                >
+                  <Clock className="h-4 w-4 text-violet-300" /> Custom Time
+                </button>
+                {(sleepTimerEndsAt || sleepAfterTrack) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSleepTimer(null);
+                      setSleepSheetOpen(false);
+                    }}
+                    className="col-span-2 rounded-2xl border border-rose-400/25 bg-rose-500/20 px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30"
+                  >
+                    Turn off timer
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
