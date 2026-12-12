@@ -223,11 +223,11 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void updateMediaState(String title, String artist, String album, boolean isPlaying) {
-            updateMediaState(title, artist, album, "", isPlaying, 0L, 0L);
+            updateMediaStateV2(title, artist, album, "", isPlaying, 0L, 0L);
         }
 
         @JavascriptInterface
-        public void updateMediaState(
+        public void updateMediaStateV2(
                 String title,
                 String artist,
                 String album,

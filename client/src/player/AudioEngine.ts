@@ -17,8 +17,13 @@ export const EQ_PRESETS: Record<AudioSettings['eqPreset'], number[]> = {
   custom: [0, 0, 0, 0, 0],
 };
 
+// 1-second silent PCM WAV so browsers activate MediaSession notification during embed playback
+const SILENT_KEEPALIVE_WAV =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
 class PersistentAudioEngine {
   private readonly audio: HTMLAudioElement;
+  private keepaliveAudio: HTMLAudioElement | null = null;
   private audioCtx: AudioContext | null = null;
   private sourceNode: MediaElementAudioSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
@@ -202,6 +207,33 @@ class PersistentAudioEngine {
     this.audio.pause();
     if (this.audio.getAttribute('src')) {
       this.audio.removeAttribute('src');
+    }
+    this.stopMediaKeepalive();
+  }
+
+  startMediaKeepalive(): void {
+    if (this.activeSource) return;
+    try {
+      if (!this.keepaliveAudio) {
+        this.keepaliveAudio = new Audio(SILENT_KEEPALIVE_WAV);
+        this.keepaliveAudio.loop = true;
+        this.keepaliveAudio.volume = 0.01;
+      }
+      if (this.keepaliveAudio.paused) {
+        void this.keepaliveAudio.play().catch(() => {});
+      }
+    } catch {
+      // ignore autoplay restriction
+    }
+  }
+
+  stopMediaKeepalive(): void {
+    try {
+      if (this.keepaliveAudio && !this.keepaliveAudio.paused) {
+        this.keepaliveAudio.pause();
+      }
+    } catch {
+      // ignore
     }
   }
 

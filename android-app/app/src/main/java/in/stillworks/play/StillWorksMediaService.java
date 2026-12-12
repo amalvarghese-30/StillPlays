@@ -389,10 +389,16 @@ public class StillWorksMediaService extends Service {
         mediaSession.setMetadata(meta.build());
 
         Notification notif = buildNotification();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(NOTIFICATION_ID, notif);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, notif);
+            }
+        } catch (Exception e) {
+            if (notificationManager != null) {
+                notificationManager.notify(NOTIFICATION_ID, notif);
+            }
         }
     }
 

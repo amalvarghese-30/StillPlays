@@ -161,6 +161,7 @@ export function PersistentPlaybackBridge() {
               setExternalPlayingState(true, 'playing');
               const st = usePlayerStore.getState();
               if (st.currentTrack) {
+                audioEngine.startMediaKeepalive();
                 audioEngine.syncMediaSession(
                   st.currentTrack,
                   true,
@@ -194,8 +195,10 @@ export function PersistentPlaybackBridge() {
                 pollTimer = null;
               }
               setExternalPlayingState(false, 'paused');
+              audioEngine.stopMediaKeepalive();
               const st = usePlayerStore.getState();
               if (st.currentTrack) {
+                audioEngine.startMediaKeepalive();
                 audioEngine.syncMediaSession(st.currentTrack, false, st.duration, st.currentTime, {
                   onPlay: () => void usePlayerStore.getState().play(),
                   onPause: () => usePlayerStore.getState().pause(),
@@ -313,14 +316,23 @@ export function PersistentPlaybackBridge() {
     const bridge = (
       window as unknown as {
         StillWorksNative?: {
-          updateMediaState?: (...args: unknown[]) => void;
+          updateMediaStateV2?: (
+            title: string,
+            artist: string,
+            album: string,
+            artworkUrl: string,
+            isPlaying: boolean,
+            durationMs: number,
+            positionMs: number
+          ) => void;
+          updateMediaState?: (title: string, artist: string, album: string, playing: boolean) => void;
           stopMediaService?: () => void;
         };
       }
     ).StillWorksNative;
     if (!bridge) return;
 
-    if (currentTrack && bridge.updateMediaState) {
+    if (currentTrack && (bridge.updateMediaStateV2 || bridge.updateMediaState)) {
       let artUrl = currentTrack.artwork || '/icons/icon-512x512.png';
       try {
         artUrl = new URL(artUrl, window.location.origin).href;
@@ -329,8 +341,8 @@ export function PersistentPlaybackBridge() {
       }
       const durMs = Math.max(0, Math.round((duration || currentTrack.duration || 0) * 1000));
       const posMs = Math.max(0, Math.round((currentTime || 0) * 1000));
-      if (bridge.updateMediaState.length >= 7) {
-        bridge.updateMediaState(
+      if (typeof bridge.updateMediaStateV2 === 'function') {
+        bridge.updateMediaStateV2(
           currentTrack.title || 'StillWorks Play',
           currentTrack.artist || 'StillWorks Music',
           currentTrack.album || 'StillWorks Play',
@@ -339,7 +351,7 @@ export function PersistentPlaybackBridge() {
           durMs,
           posMs
         );
-      } else {
+      } else if (typeof bridge.updateMediaState === 'function') {
         bridge.updateMediaState(
           currentTrack.title || 'StillWorks Play',
           currentTrack.artist || 'StillWorks Music',
