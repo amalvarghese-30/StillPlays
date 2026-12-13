@@ -121,6 +121,89 @@ export async function buildApp() {
   await app.register(playbackRoutes);
   await app.register(shareRoutes);
 
+  const readAppVersionInfo = () => {
+    const apkPath = path.resolve(env.projectRoot, 'storage', 'stillworks-play.apk');
+    const gradlePath = path.resolve(env.projectRoot, 'android-app', 'app', 'build.gradle');
+    let versionCode = 5;
+    let versionName = '1.2.2';
+    try {
+      const gradle = fs.readFileSync(gradlePath, 'utf8');
+      const vcMatch = gradle.match(/versionCode\s+(\d+)/);
+      const vnMatch = gradle.match(/versionName\s+"([^"]+)"/);
+      if (vcMatch) versionCode = Number(vcMatch[1]);
+      if (vnMatch) versionName = vnMatch[1];
+    } catch {
+      // keep defaults
+    }
+    let apkAvailable = false;
+    let apkSizeBytes = 0;
+    let apkUpdatedAt = '';
+    try {
+      const stat = fs.statSync(apkPath);
+      apkAvailable = true;
+      apkSizeBytes = stat.size;
+      apkUpdatedAt = stat.mtime.toISOString();
+    } catch {
+      // apk missing
+    }
+    return {
+      android: {
+        versionCode,
+        versionName,
+        apkAvailable,
+        apkSizeBytes,
+        apkUpdatedAt,
+        downloadUrl: '/apk/download',
+      },
+      web: {
+        version: versionName,
+        buildTag: `${versionName}-${apkUpdatedAt || 'live'}`,
+      },
+      timestamp: new Date().toISOString(),
+    };
+  };
+
+  app.get('/api/app/version', async (_request, reply) => {
+    return reply
+      .header('Cache-Control', 'no-store, no-cache, must-revalidate')
+      .send(readAppVersionInfo());
+  });
+
+  app.get('/api/app/version/events', async (request, reply) => {
+    reply.raw.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+    });
+
+    const sendVersion = () => {
+      const info = readAppVersionInfo();
+      reply.raw.write(`event: version\ndata: ${JSON.stringify(info)}\n\n`);
+      return `${info.android.versionCode}:${info.android.apkUpdatedAt}`;
+    };
+
+    let lastSig = sendVersion();
+    const timer = setInterval(() => {
+      try {
+        const info = readAppVersionInfo();
+        const sig = `${info.android.versionCode}:${info.android.apkUpdatedAt}`;
+        if (sig !== lastSig) {
+          lastSig = sig;
+          reply.raw.write(`event: version\ndata: ${JSON.stringify(info)}\n\n`);
+        } else {
+          reply.raw.write(': keepalive\n\n');
+        }
+      } catch {
+        clearInterval(timer);
+      }
+    }, 15_000);
+
+    request.raw.on('close', () => {
+      clearInterval(timer);
+    });
+    return reply;
+  });
+
   app.get('/apk/download', async (_request, reply) => {
     const apkPath = path.resolve(env.projectRoot, 'storage', 'stillworks-play.apk');
     if (!fs.existsSync(apkPath)) {

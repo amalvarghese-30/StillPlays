@@ -7,6 +7,7 @@ import { usePlayerStore } from './stores/usePlayerStore';
 import { apiRequest } from './services/api';
 import type { Track } from './types/music';
 import { PersistentPlaybackBridge } from './player/YouTubePlayerController';
+import { AppAutoUpdater } from './components/common/AppAutoUpdater';
 import { AppShell } from './layouts/AppShell';
 import { LoginPage } from './pages/LoginPage';
 
@@ -263,6 +264,7 @@ export function App() {
       <BrowserRouter>
         <BackNavigationBridge />
         <PersistentPlaybackBridge />
+        <AppAutoUpdater />
         <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/downloads" element={<AppDownloadPage />} />

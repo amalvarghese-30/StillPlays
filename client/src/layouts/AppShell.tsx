@@ -320,20 +320,27 @@ export function AppShell() {
             <div className="flex items-center gap-1.5">
               {user ? (
                 <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] py-1 pl-1.5 pr-2 sm:pr-3">
-                  {user.avatar ? (
-                    <img
-                      src={user.avatar}
-                      alt={user.displayName}
-                      className="h-6 w-6 rounded-full object-cover"
-                    />
-                  ) : (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-violet-600 text-[10px] font-bold text-white">
-                      {user.displayName.slice(0, 1).toUpperCase()}
+                  <button
+                    type="button"
+                    onClick={() => navigate('/settings')}
+                    title="Profile & App Version"
+                    className="flex items-center gap-2 rounded-full pr-1 transition hover:opacity-85"
+                  >
+                    {user.avatar ? (
+                      <img
+                        src={user.avatar}
+                        alt={user.displayName}
+                        className="h-6 w-6 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-violet-600 text-[10px] font-bold text-white">
+                        {user.displayName.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <span className="hidden max-w-[100px] truncate text-xs font-medium sm:inline">
+                      {user.displayName}
                     </span>
-                  )}
-                  <span className="hidden max-w-[100px] truncate text-xs font-medium sm:inline">
-                    {user.displayName}
-                  </span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => void logout()}

@@ -6,12 +6,14 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
@@ -25,8 +27,16 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.browser.customtabs.CustomTabsIntent;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
     private static final String APP_URL = "https://play.stillworks.in/";
@@ -36,6 +46,8 @@ public class MainActivity extends AppCompatActivity {
     private String pendingAuthToken = null;
     private boolean isActivityVisible = false;
     private boolean mediaServiceStarted = false;
+    private volatile boolean updateDownloading = false;
+    private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
 
     private final BroadcastReceiver mediaCmdReceiver = new BroadcastReceiver() {
         @Override
@@ -240,8 +252,50 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void emitUpdateProgress(String status, int percent) {
+        if (webView == null) return;
+        String safeStatus = status.replaceAll("[^a-z_]", "");
+        webView.post(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('stillworks-update-progress',{detail:{status:'" + safeStatus + "',percent:" + percent + "}}));",
+                        null
+                );
+            }
+        });
+    }
+
+    private void installDownloadedApk(File apkFile) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && !getPackageManager().canRequestPackageInstalls()) {
+                emitUpdateProgress("permission_required", 100);
+                Intent permIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName())
+                );
+                permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(permIntent);
+                return;
+            }
+            Uri contentUri = FileProvider.getUriForFile(
+                    this,
+                    getPackageName() + ".fileprovider",
+                    apkFile
+            );
+            Intent installIntent = new Intent(Intent.ACTION_VIEW);
+            installIntent.setDataAndType(contentUri, "application/vnd.android.package-archive");
+            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(installIntent);
+            emitUpdateProgress("ready", 100);
+        } catch (Throwable e) {
+            emitUpdateProgress("error", 0);
+        }
+    }
+
     @Override
     protected void onDestroy() {
+        updateExecutor.shutdownNow();
         try {
             unregisterReceiver(mediaCmdReceiver);
         } catch (Throwable ignored) {}
@@ -365,6 +419,74 @@ public class MainActivity extends AppCompatActivity {
                     i.setAction(StillWorksMediaService.ACTION_STOP);
                     startService(i);
                 } catch (Throwable ignored) {}
+            });
+        }
+
+        @JavascriptInterface
+        public String getAppVersionInfo() {
+            try {
+                PackageInfo pInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+                long code = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                        ? pInfo.getLongVersionCode()
+                        : pInfo.versionCode;
+                String name = pInfo.versionName != null ? pInfo.versionName : "1.2.3";
+                return "{\"versionName\":\"" + name.replace("\"", "") + "\",\"versionCode\":" + code + ",\"platform\":\"android\"}";
+            } catch (Throwable e) {
+                return "{\"versionName\":\"1.2.3\",\"versionCode\":6,\"platform\":\"android\"}";
+            }
+        }
+
+        @JavascriptInterface
+        public void downloadAndInstallUpdate(final String apkUrl) {
+            if (updateDownloading || apkUrl == null || !apkUrl.startsWith("https://")) return;
+            updateDownloading = true;
+            emitUpdateProgress("downloading", 1);
+            updateExecutor.execute(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    File updatesDir = new File(getCacheDir(), "updates");
+                    if (!updatesDir.exists()) updatesDir.mkdirs();
+                    File outApk = new File(updatesDir, "stillworks-update.apk");
+
+                    URL url = new URL(apkUrl);
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setConnectTimeout(10000);
+                    conn.setReadTimeout(20000);
+                    conn.setInstanceFollowRedirects(true);
+                    conn.connect();
+
+                    int total = conn.getContentLength();
+                    long downloaded = 0;
+                    int lastPct = 1;
+                    try (InputStream is = conn.getInputStream();
+                         FileOutputStream fos = new FileOutputStream(outApk)) {
+                        byte[] buf = new byte[16384];
+                        int read;
+                        while ((read = is.read(buf)) != -1) {
+                            fos.write(buf, 0, read);
+                            downloaded += read;
+                            if (total > 0) {
+                                int pct = (int) Math.min(99, (downloaded * 100L) / total);
+                                if (pct - lastPct >= 5) {
+                                    lastPct = pct;
+                                    emitUpdateProgress("downloading", pct);
+                                }
+                            }
+                        }
+                        fos.flush();
+                    }
+
+                    if (outApk.length() < 500_000) {
+                        emitUpdateProgress("error", 0);
+                        return;
+                    }
+                    runOnUiThread(() -> installDownloadedApk(outApk));
+                } catch (Throwable e) {
+                    emitUpdateProgress("error", 0);
+                } finally {
+                    updateDownloading = false;
+                    if (conn != null) conn.disconnect();
+                }
             });
         }
     }

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Lock, Palette, Sliders, Smartphone, Sparkles } from 'lucide-react';
+import { CheckCircle2, Download, Lock, LogOut, Palette, RefreshCw, Sliders, Smartphone, Sparkles, User as UserIcon } from 'lucide-react';
 import { usePreferencesStore } from '../stores/usePreferencesStore';
 import { useAuthStore } from '../stores/useAuthStore';
+import { useAppUpdateStore } from '../stores/useAppUpdateStore';
 import { EQ_PRESETS } from '../player/AudioEngine';
 import { apiRequest } from '../services/api';
 import type { AudioSettings, VisualizerStyle } from '../types/music';
@@ -13,6 +14,16 @@ export function SettingsPage() {
   const updatePreferences = usePreferencesStore((s) => s.updatePreferences);
   const updateAudioSettings = usePreferencesStore((s) => s.updateAudioSettings);
   const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
+  const isAndroidApp = useAppUpdateStore((s) => s.isAndroidApp);
+  const installedVersionName = useAppUpdateStore((s) => s.installedVersionName);
+  const installedVersionCode = useAppUpdateStore((s) => s.installedVersionCode);
+  const latestVersionName = useAppUpdateStore((s) => s.latestVersionName);
+  const updateAvailable = useAppUpdateStore((s) => s.updateAvailable);
+  const updateStatus = useAppUpdateStore((s) => s.updateStatus);
+  const downloadPercent = useAppUpdateStore((s) => s.downloadPercent);
+  const checkForUpdates = useAppUpdateStore((s) => s.checkForUpdates);
+  const triggerInstall = useAppUpdateStore((s) => s.triggerInstall);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -37,11 +48,103 @@ export function SettingsPage() {
   return (
     <div className="space-y-8 pb-8">
       <div>
-        <h1 className="font-display text-3xl font-extrabold">Settings & Studio</h1>
+        <h1 className="font-display text-3xl font-extrabold">Profile &amp; Settings</h1>
         <p className="mt-1 text-sm text-sw-muted">
-          Audio Studio, Live Background & Visualizer controls, Appearance, and Account security.
+          Your account, app version &amp; automatic updates, audio preferences, and appearance.
         </p>
       </div>
+
+      {/* Profile & App Version Card */}
+      <section className="sw-glass-panel space-y-5 rounded-3xl p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            {user?.avatar ? (
+              <img
+                src={user.avatar}
+                alt={user.displayName}
+                className="h-14 w-14 rounded-2xl object-cover shadow-md"
+              />
+            ) : (
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white shadow-md">
+                <UserIcon className="h-7 w-7" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className="truncate font-display text-xl font-bold">
+                  {user?.displayName || user?.username || 'StillWorks Listener'}
+                </h2>
+                {user?.role === 'admin' && (
+                  <span className="rounded-full bg-violet-500/20 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-violet-300">
+                    Admin
+                  </span>
+                )}
+              </div>
+              <p className="truncate text-xs text-sw-muted">
+                {user?.email || user?.username || 'Signed in'}
+              </p>
+            </div>
+          </div>
+
+          {user && (
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-4 py-2 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/25 hover:text-white"
+            >
+              <LogOut className="h-3.5 w-3.5" /> Logout
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-sw-subtle">
+              App Version
+            </p>
+            <p className="mt-0.5 font-display text-sm font-bold">
+              StillWorks Play v{installedVersionName}
+              {isAndroidApp ? ` (Build ${installedVersionCode})` : ' (Web App)'}
+            </p>
+            <p className="mt-0.5 flex items-center gap-1.5 text-xs text-sw-muted">
+              {updateStatus === 'downloading' ? (
+                <>Downloading update ({downloadPercent}%)...</>
+              ) : updateAvailable ? (
+                <>Update available: v{latestVersionName}</>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                  Up to date • Real-time auto-update enabled
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {updateAvailable ? (
+              <button
+                type="button"
+                disabled={updateStatus === 'downloading'}
+                onClick={triggerInstall}
+                className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition active:scale-95 hover:bg-violet-500 disabled:opacity-60"
+              >
+                <Download className="h-3.5 w-3.5" />
+                {updateStatus === 'downloading' ? `${downloadPercent}%` : 'Install Update'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={updateStatus === 'checking'}
+                onClick={() => void checkForUpdates(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-4 py-2 text-xs font-semibold transition active:scale-95 hover:bg-white/20 disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${updateStatus === 'checking' ? 'animate-spin' : ''}`} />
+                {updateStatus === 'checking' ? 'Checking...' : 'Check for Updates'}
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* Audio Studio */}
       <section className="sw-glass-panel space-y-5 rounded-3xl p-6">
