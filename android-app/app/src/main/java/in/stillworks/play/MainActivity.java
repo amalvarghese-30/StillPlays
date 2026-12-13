@@ -34,6 +34,8 @@ public class MainActivity extends AppCompatActivity {
 
     private StillWorksWebView webView;
     private String pendingAuthToken = null;
+    private boolean isActivityVisible = false;
+    private boolean mediaServiceStarted = false;
 
     private final BroadcastReceiver mediaCmdReceiver = new BroadcastReceiver() {
         @Override
@@ -56,62 +58,7 @@ public class MainActivity extends AppCompatActivity {
         getWindow().setStatusBarColor(Color.parseColor("#08070d"));
         getWindow().setNavigationBarColor(Color.parseColor("#08070d"));
 
-        webView = new StillWorksWebView(this);
-        webView.setBackgroundColor(Color.parseColor("#08070d"));
-        setContentView(webView);
-
-        CookieManager cookieManager = CookieManager.getInstance();
-        cookieManager.setAcceptCookie(true);
-        cookieManager.setAcceptThirdPartyCookies(webView, true);
-
-        WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
-        settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
-        settings.setAllowFileAccess(true);
-        settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setUserAgentString(settings.getUserAgentString() + " StillWorksAndroid/1.0");
-
-        webView.addJavascriptInterface(new StillWorksBridge(), "StillWorksNative");
-        webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public Bitmap getDefaultVideoPoster() {
-                Bitmap bmp = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
-                bmp.eraseColor(Color.parseColor("#07070b"));
-                return bmp;
-            }
-        });
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                Uri uri = request.getUrl();
-                String host = uri.getHost() != null ? uri.getHost() : "";
-                if (host.endsWith("stillworks.in") || host.contains("youtube.com") || host.contains("googlevideo.com")) {
-                    return false;
-                }
-                startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                return true;
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                super.onPageFinished(view, url);
-                CookieManager.getInstance().flush();
-                if (pendingAuthToken != null) {
-                    deliverTokenToWebView(pendingAuthToken);
-                    pendingAuthToken = null;
-                }
-            }
-
-            @Override
-            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                if (view != null) {
-                    view.post(() -> view.loadUrl(APP_URL));
-                }
-                return true;
-            }
-        });
+        initWebView();
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -147,6 +94,95 @@ public class MainActivity extends AppCompatActivity {
         } else {
             registerReceiver(mediaCmdReceiver, filter);
         }
+    }
+
+    private void initWebView() {
+        try {
+            if (webView != null) {
+                webView.stopLoading();
+                webView.destroy();
+            }
+        } catch (Throwable ignored) {}
+
+        webView = new StillWorksWebView(this);
+        webView.setBackgroundColor(Color.parseColor("#08070d"));
+        setContentView(webView);
+
+        try {
+            CookieManager cookieManager = CookieManager.getInstance();
+            cookieManager.setAcceptCookie(true);
+            cookieManager.setAcceptThirdPartyCookies(webView, true);
+        } catch (Throwable ignored) {}
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAllowFileAccess(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setUserAgentString(settings.getUserAgentString() + " StillWorksAndroid/1.2");
+
+        webView.addJavascriptInterface(new StillWorksBridge(), "StillWorksNative");
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public Bitmap getDefaultVideoPoster() {
+                Bitmap bmp = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+                bmp.eraseColor(Color.parseColor("#07070b"));
+                return bmp;
+            }
+        });
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                try {
+                    Uri uri = request.getUrl();
+                    String host = uri.getHost() != null ? uri.getHost() : "";
+                    if (host.endsWith("stillworks.in") || host.contains("youtube.com") || host.contains("googlevideo.com")) {
+                        return false;
+                    }
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                    return true;
+                } catch (Throwable ignored) {
+                    return true;
+                }
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                try {
+                    CookieManager.getInstance().flush();
+                } catch (Throwable ignored) {}
+                if (pendingAuthToken != null) {
+                    deliverTokenToWebView(pendingAuthToken);
+                    pendingAuthToken = null;
+                }
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                runOnUiThread(() -> {
+                    initWebView();
+                    if (webView != null) {
+                        webView.loadUrl(APP_URL);
+                    }
+                });
+                return true;
+            }
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        isActivityVisible = true;
+    }
+
+    @Override
+    protected void onPause() {
+        isActivityVisible = false;
+        super.onPause();
     }
 
     @Override
@@ -208,7 +244,14 @@ public class MainActivity extends AppCompatActivity {
     protected void onDestroy() {
         try {
             unregisterReceiver(mediaCmdReceiver);
-        } catch (Exception ignored) {}
+        } catch (Throwable ignored) {}
+        try {
+            if (webView != null) {
+                webView.stopLoading();
+                webView.destroy();
+                webView = null;
+            }
+        } catch (Throwable ignored) {}
         super.onDestroy();
     }
 
@@ -216,8 +259,14 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void startGoogleLogin() {
             runOnUiThread(() -> {
-                CustomTabsIntent customTabsIntent = new CustomTabsIntent.Builder().build();
-                customTabsIntent.launchUrl(MainActivity.this, Uri.parse("https://play.stillworks.in/api/auth/google?platform=android"));
+                try {
+                    CustomTabsIntent customTabsIntent = new CustomTabsIntent.Builder().build();
+                    customTabsIntent.launchUrl(MainActivity.this, Uri.parse("https://play.stillworks.in/api/auth/google?platform=android"));
+                } catch (Throwable e) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://play.stillworks.in/api/auth/google?platform=android")));
+                    } catch (Throwable ignored) {}
+                }
             });
         }
 
@@ -236,22 +285,34 @@ public class MainActivity extends AppCompatActivity {
                 long durationMs,
                 long positionMs
         ) {
-            try {
-                Intent i = new Intent(MainActivity.this, StillWorksMediaService.class);
-                i.setAction(StillWorksMediaService.ACTION_UPDATE_STATE);
-                i.putExtra("title", title);
-                i.putExtra("artist", artist);
-                i.putExtra("album", album);
-                i.putExtra("artworkUrl", artworkUrl);
-                i.putExtra("isPlaying", isPlaying);
-                i.putExtra("durationMs", durationMs);
-                i.putExtra("positionMs", positionMs);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(i);
-                } else {
-                    startService(i);
+            runOnUiThread(() -> {
+                if (webView != null) {
+                    webView.setKeepAliveWhenBackgrounded(isPlaying);
                 }
-            } catch (Exception ignored) {}
+                if (!isPlaying && !mediaServiceStarted) {
+                    return;
+                }
+                if (!isActivityVisible && !mediaServiceStarted) {
+                    return;
+                }
+                try {
+                    Intent i = new Intent(MainActivity.this, StillWorksMediaService.class);
+                    i.setAction(StillWorksMediaService.ACTION_UPDATE_STATE);
+                    i.putExtra("title", title);
+                    i.putExtra("artist", artist);
+                    i.putExtra("album", album);
+                    i.putExtra("artworkUrl", artworkUrl);
+                    i.putExtra("isPlaying", isPlaying);
+                    i.putExtra("durationMs", durationMs);
+                    i.putExtra("positionMs", positionMs);
+                    if (mediaServiceStarted) {
+                        startService(i);
+                    } else {
+                        ContextCompat.startForegroundService(MainActivity.this, i);
+                        mediaServiceStarted = true;
+                    }
+                } catch (Throwable ignored) {}
+            });
         }
 
         @JavascriptInterface
@@ -293,11 +354,18 @@ public class MainActivity extends AppCompatActivity {
 
         @JavascriptInterface
         public void stopMediaService() {
-            try {
-                Intent i = new Intent(MainActivity.this, StillWorksMediaService.class);
-                i.setAction(StillWorksMediaService.ACTION_STOP);
-                startService(i);
-            } catch (Exception ignored) {}
+            runOnUiThread(() -> {
+                if (webView != null) {
+                    webView.setKeepAliveWhenBackgrounded(false);
+                }
+                if (!mediaServiceStarted) return;
+                mediaServiceStarted = false;
+                try {
+                    Intent i = new Intent(MainActivity.this, StillWorksMediaService.class);
+                    i.setAction(StillWorksMediaService.ACTION_STOP);
+                    startService(i);
+                } catch (Throwable ignored) {}
+            });
         }
     }
 }

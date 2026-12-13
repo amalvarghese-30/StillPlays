@@ -17,7 +17,9 @@ import android.graphics.Rect;
 import android.graphics.Shader;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
@@ -37,9 +39,8 @@ import java.util.concurrent.Executors;
 
 /**
  * Foreground media service for StillWorks Play.
- * Owns MediaSessionCompat + NotificationCompat.MediaStyle for lock-screen controls,
- * notification shade Prev/Play-Pause/Next actions, blurred gradient cover poster,
- * and optional ExoPlayer native audio playback.
+ * Guarantees immediate startForeground() on Android 8-15, runs all MediaSession/UI updates
+ * on the main looper, and lazily initializes ExoPlayer only if native URL playback is requested.
  */
 public class StillWorksMediaService extends Service {
     public static final String ACTION_PLAY_URL = "in.stillworks.play.ACTION_PLAY_URL";
@@ -57,10 +58,12 @@ public class StillWorksMediaService extends Service {
     private static final String CHANNEL_ID = "stillworks_playback";
     private static final int NOTIFICATION_ID = 4010;
 
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService artExecutor = Executors.newSingleThreadExecutor();
+
     private ExoPlayer player;
     private MediaSessionCompat mediaSession;
     private NotificationManager notificationManager;
-    private final ExecutorService artExecutor = Executors.newSingleThreadExecutor();
 
     private String currentTitle = "StillWorks Play";
     private String currentArtist = "StillWorks Music";
@@ -78,118 +81,147 @@ public class StillWorksMediaService extends Service {
         super.onCreate();
         notificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         createNotificationChannel();
+        initMediaSession();
+    }
 
-        AudioAttributes attrs = new AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .build();
-
-        player = new ExoPlayer.Builder(this)
-                .setAudioAttributes(attrs, true)
-                .setHandleAudioBecomingNoisy(true)
-                .build();
-
-        player.addListener(new Player.Listener() {
-            @Override
-            public void onIsPlayingChanged(boolean isPlaying) {
-                currentIsPlaying = isPlaying;
-                dispatchToApp(isPlaying ? "playing" : "paused");
-                updateSessionAndNotification();
-            }
-
-            @Override
-            public void onPlaybackStateChanged(int playbackState) {
-                if (playbackState == Player.STATE_ENDED) {
-                    dispatchToApp("ended");
+    private void initMediaSession() {
+        try {
+            mediaSession = new MediaSessionCompat(this, "StillWorksPlaySession");
+            mediaSession.setFlags(
+                    MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS
+                            | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
+            );
+            mediaSession.setCallback(new MediaSessionCompat.Callback() {
+                @Override
+                public void onPlay() {
+                    if (player != null && player.getMediaItemCount() > 0) {
+                        player.play();
+                    } else {
+                        currentIsPlaying = true;
+                        dispatchToApp("play");
+                        updateSessionAndNotification(false);
+                    }
                 }
-            }
-        });
 
-        mediaSession = new MediaSessionCompat(this, "StillWorksPlaySession");
-        mediaSession.setFlags(
-                MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS
-                        | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
-        );
-        mediaSession.setCallback(new MediaSessionCompat.Callback() {
-            @Override
-            public void onPlay() {
-                if (player != null && player.getMediaItemCount() > 0) {
-                    player.play();
-                } else {
-                    currentIsPlaying = true;
-                    dispatchToApp("play");
-                    updateSessionAndNotification();
+                @Override
+                public void onPause() {
+                    if (player != null && player.isPlaying()) {
+                        player.pause();
+                    } else {
+                        currentIsPlaying = false;
+                        dispatchToApp("pause");
+                        updateSessionAndNotification(false);
+                    }
                 }
-            }
 
-            @Override
-            public void onPause() {
-                if (player != null && player.isPlaying()) {
-                    player.pause();
-                } else {
+                @Override
+                public void onSkipToNext() {
+                    dispatchToApp("next");
+                }
+
+                @Override
+                public void onSkipToPrevious() {
+                    dispatchToApp("prev");
+                }
+
+                @Override
+                public void onSeekTo(long pos) {
+                    if (player != null && player.getMediaItemCount() > 0) {
+                        player.seekTo(Math.max(0L, pos));
+                    }
+                    currentPositionMs = Math.max(0L, pos);
+                    dispatchToApp("seek:" + currentPositionMs);
+                    updateSessionAndNotification(false);
+                }
+
+                @Override
+                public void onStop() {
                     currentIsPlaying = false;
                     dispatchToApp("pause");
-                    updateSessionAndNotification();
+                    stopForegroundCompat();
+                    stopSelf();
                 }
-            }
+            });
+            mediaSession.setActive(true);
+        } catch (Throwable ignored) {
+            mediaSession = null;
+        }
+    }
 
-            @Override
-            public void onSkipToNext() {
-                dispatchToApp("next");
-            }
+    private ExoPlayer ensurePlayer() {
+        if (player == null) {
+            AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                    .build();
 
-            @Override
-            public void onSkipToPrevious() {
-                dispatchToApp("prev");
-            }
+            player = new ExoPlayer.Builder(this)
+                    .setAudioAttributes(attrs, true)
+                    .setHandleAudioBecomingNoisy(true)
+                    .build();
 
-            @Override
-            public void onSeekTo(long pos) {
-                if (player != null && player.getMediaItemCount() > 0) {
-                    player.seekTo(Math.max(0L, pos));
+            player.addListener(new Player.Listener() {
+                @Override
+                public void onIsPlayingChanged(boolean isPlaying) {
+                    currentIsPlaying = isPlaying;
+                    dispatchToApp(isPlaying ? "playing" : "paused");
+                    updateSessionAndNotification(false);
                 }
-                currentPositionMs = Math.max(0L, pos);
-                dispatchToApp("seek:" + currentPositionMs);
-                updateSessionAndNotification();
-            }
 
-            @Override
-            public void onStop() {
-                currentIsPlaying = false;
-                dispatchToApp("pause");
-                stopForegroundCompat();
-                stopSelf();
-            }
-        });
-        mediaSession.setActive(true);
+                @Override
+                public void onPlaybackStateChanged(int playbackState) {
+                    if (playbackState == Player.STATE_ENDED) {
+                        dispatchToApp("ended");
+                    }
+                }
+            });
+        }
+        return player;
     }
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && notificationManager != null) {
-            NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID,
-                    "StillWorks Playback",
-                    NotificationManager.IMPORTANCE_LOW
-            );
-            channel.setDescription("Playback controls and now playing status");
-            channel.setShowBadge(false);
-            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-            notificationManager.createNotificationChannel(channel);
+            try {
+                NotificationChannel channel = new NotificationChannel(
+                        CHANNEL_ID,
+                        "StillWorks Playback",
+                        NotificationManager.IMPORTANCE_LOW
+                );
+                channel.setDescription("Playback controls and now playing status");
+                channel.setShowBadge(false);
+                channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                notificationManager.createNotificationChannel(channel);
+            } catch (Throwable ignored) {}
         }
     }
 
     private void dispatchToApp(String cmd) {
-        Intent i = new Intent(ACTION_MEDIA_CMD);
-        i.setPackage(getPackageName());
-        i.putExtra(EXTRA_CMD, cmd);
-        sendBroadcast(i);
+        try {
+            Intent i = new Intent(ACTION_MEDIA_CMD);
+            i.setPackage(getPackageName());
+            i.putExtra(EXTRA_CMD, cmd);
+            sendBroadcast(i);
+        } catch (Throwable ignored) {}
     }
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
-        if (intent == null) return START_STICKY;
+        if (intent == null) {
+            ensureForegroundIfNeeded();
+            return START_NOT_STICKY;
+        }
 
         String action = intent.getAction();
+        if (ACTION_STOP.equals(action)) {
+            if (player != null && player.isPlaying()) {
+                player.stop();
+            }
+            currentIsPlaying = false;
+            stopForegroundCompat();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
         if (ACTION_UPDATE_STATE.equals(action)) {
             String title = intent.getStringExtra("title");
             String artist = intent.getStringExtra("artist");
@@ -206,7 +238,7 @@ public class StillWorksMediaService extends Service {
                 currentArtworkUrl = artworkUrl;
                 fetchArtworkAsync(artworkUrl);
             }
-            updateSessionAndNotification();
+            updateSessionAndNotification(true);
         } else if (ACTION_NOTIF_PLAY_PAUSE.equals(action)) {
             if (currentIsPlaying) {
                 currentIsPlaying = false;
@@ -215,11 +247,13 @@ public class StillWorksMediaService extends Service {
                 currentIsPlaying = true;
                 dispatchToApp("play");
             }
-            updateSessionAndNotification();
+            updateSessionAndNotification(true);
         } else if (ACTION_NOTIF_NEXT.equals(action)) {
             dispatchToApp("next");
+            updateSessionAndNotification(true);
         } else if (ACTION_NOTIF_PREV.equals(action)) {
             dispatchToApp("prev");
+            updateSessionAndNotification(true);
         } else if (ACTION_PLAY_URL.equals(action)) {
             String url = intent.getStringExtra("url");
             String title = intent.getStringExtra("title");
@@ -234,33 +268,42 @@ public class StillWorksMediaService extends Service {
                 fetchArtworkAsync(artworkUrl);
             }
             if (url != null && !url.isEmpty()) {
+                ExoPlayer ep = ensurePlayer();
                 MediaItem item = new MediaItem.Builder().setUri(Uri.parse(url)).build();
-                player.setMediaItem(item);
-                player.prepare();
-                player.play();
+                ep.setMediaItem(item);
+                ep.prepare();
+                ep.play();
                 currentIsPlaying = true;
             }
-            updateSessionAndNotification();
+            updateSessionAndNotification(true);
         } else if (ACTION_PAUSE.equals(action)) {
-            if (player.isPlaying()) player.pause();
+            if (player != null && player.isPlaying()) player.pause();
             currentIsPlaying = false;
-            updateSessionAndNotification();
+            updateSessionAndNotification(true);
         } else if (ACTION_RESUME.equals(action)) {
-            if (player.getMediaItemCount() > 0) player.play();
+            if (player != null && player.getMediaItemCount() > 0) player.play();
             currentIsPlaying = true;
-            updateSessionAndNotification();
+            updateSessionAndNotification(true);
         } else if (ACTION_SEEK.equals(action)) {
             long posMs = intent.getLongExtra("positionMs", 0L);
             currentPositionMs = Math.max(0L, posMs);
-            if (player.getMediaItemCount() > 0) player.seekTo(currentPositionMs);
-            updateSessionAndNotification();
-        } else if (ACTION_STOP.equals(action)) {
-            if (player.isPlaying()) player.stop();
-            currentIsPlaying = false;
-            stopForegroundCompat();
-            stopSelf();
+            if (player != null && player.getMediaItemCount() > 0) player.seekTo(currentPositionMs);
+            updateSessionAndNotification(true);
+        } else {
+            ensureForegroundIfNeeded();
         }
-        return START_STICKY;
+        return START_NOT_STICKY;
+    }
+
+    private void ensureForegroundIfNeeded() {
+        try {
+            Notification notif = buildNotification();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, notif);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private void fetchArtworkAsync(final String urlStr) {
@@ -274,25 +317,28 @@ public class StillWorksMediaService extends Service {
             try {
                 URL url = new URL(urlStr);
                 conn = (HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(6000);
-                conn.setReadTimeout(6000);
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
                 conn.setInstanceFollowRedirects(true);
                 conn.connect();
                 try (InputStream is = conn.getInputStream()) {
                     Bitmap raw = BitmapFactory.decodeStream(is);
                     if (raw != null) {
-                        Bitmap scaled = Bitmap.createScaledBitmap(raw, 512, 512, true);
-                        int dominant = extractAccentColor(scaled);
-                        Bitmap styled = createGradientBlurPoster(scaled, dominant);
-                        if (urlStr.equals(currentArtworkUrl)) {
-                            currentCoverBitmap = scaled;
-                            currentStyledBitmap = styled;
-                            currentAccentColor = dominant;
-                            updateSessionAndNotification();
-                        }
+                        final Bitmap scaled = Bitmap.createScaledBitmap(raw, 384, 384, true);
+                        if (raw != scaled) raw.recycle();
+                        final int dominant = extractAccentColor(scaled);
+                        final Bitmap styled = createGradientBlurPoster(scaled, dominant);
+                        mainHandler.post(() -> {
+                            if (urlStr.equals(currentArtworkUrl)) {
+                                currentCoverBitmap = scaled;
+                                currentStyledBitmap = styled;
+                                currentAccentColor = dominant;
+                                updateSessionAndNotification(false);
+                            }
+                        });
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Throwable ignored) {
             } finally {
                 if (conn != null) conn.disconnect();
             }
@@ -313,32 +359,27 @@ public class StillWorksMediaService extends Service {
                     count++;
                 }
             }
+            if (tiny != bmp) tiny.recycle();
             return Color.rgb(
                     (int) Math.max(24, Math.min(180, r / count)),
                     (int) Math.max(20, Math.min(160, g / count)),
                     (int) Math.max(36, Math.min(200, b / count))
             );
-        } catch (Exception e) {
+        } catch (Throwable e) {
             return Color.parseColor("#6D28D9");
         }
     }
 
-    /**
-     * Builds a 512x512 cover poster with a soft blurred gradient halo behind the crisp album art
-     * so notification shade & lock-screen render a rich gradient-blurred StillWorks look.
-     */
     private Bitmap createGradientBlurPoster(Bitmap cover, int accent) {
-        int size = 512;
+        int size = 384;
         Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(out);
 
-        Bitmap blurredBg = Bitmap.createScaledBitmap(
-                Bitmap.createScaledBitmap(cover, 16, 16, true),
-                size,
-                size,
-                true
-        );
+        Bitmap tiny = Bitmap.createScaledBitmap(cover, 16, 16, true);
+        Bitmap blurredBg = Bitmap.createScaledBitmap(tiny, size, size, true);
+        if (tiny != cover) tiny.recycle();
         canvas.drawBitmap(blurredBg, 0, 0, null);
+        if (blurredBg != out) blurredBg.recycle();
 
         Paint gradPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         gradPaint.setShader(new LinearGradient(
@@ -349,57 +390,57 @@ public class StillWorksMediaService extends Service {
         ));
         canvas.drawRect(0, 0, size, size, gradPaint);
 
-        int pad = 44;
+        int pad = 32;
         Rect dst = new Rect(pad, pad, size - pad, size - pad);
         Paint artPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         canvas.drawBitmap(cover, null, dst, artPaint);
         return out;
     }
 
-    private void updateSessionAndNotification() {
-        if (mediaSession == null) return;
-
-        long actions = PlaybackStateCompat.ACTION_PLAY
-                | PlaybackStateCompat.ACTION_PAUSE
-                | PlaybackStateCompat.ACTION_PLAY_PAUSE
-                | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
-                | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
-                | PlaybackStateCompat.ACTION_SEEK_TO
-                | PlaybackStateCompat.ACTION_STOP;
-
-        int state = currentIsPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED;
-        mediaSession.setPlaybackState(
-                new PlaybackStateCompat.Builder()
-                        .setActions(actions)
-                        .setState(state, currentPositionMs, currentIsPlaying ? 1.0f : 0f)
-                        .build()
-        );
-
-        MediaMetadataCompat.Builder meta = new MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
-                .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, currentAlbum)
-                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, currentDurationMs);
-
-        Bitmap artForSession = currentCoverBitmap != null ? currentCoverBitmap : currentStyledBitmap;
-        if (artForSession != null) {
-            meta.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, artForSession);
-            meta.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artForSession);
-        }
-        mediaSession.setMetadata(meta.build());
-
-        Notification notif = buildNotification();
+    private void updateSessionAndNotification(boolean ensureForeground) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            } else {
-                startForeground(NOTIFICATION_ID, notif);
+            if (mediaSession != null) {
+                long actions = PlaybackStateCompat.ACTION_PLAY
+                        | PlaybackStateCompat.ACTION_PAUSE
+                        | PlaybackStateCompat.ACTION_PLAY_PAUSE
+                        | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+                        | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+                        | PlaybackStateCompat.ACTION_SEEK_TO
+                        | PlaybackStateCompat.ACTION_STOP;
+
+                int state = currentIsPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED;
+                mediaSession.setPlaybackState(
+                        new PlaybackStateCompat.Builder()
+                                .setActions(actions)
+                                .setState(state, currentPositionMs, currentIsPlaying ? 1.0f : 0f)
+                                .build()
+                );
+
+                MediaMetadataCompat.Builder meta = new MediaMetadataCompat.Builder()
+                        .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
+                        .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
+                        .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, currentAlbum)
+                        .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, currentDurationMs);
+
+                Bitmap artForSession = currentCoverBitmap != null ? currentCoverBitmap : currentStyledBitmap;
+                if (artForSession != null && !artForSession.isRecycled()) {
+                    meta.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, artForSession);
+                    meta.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, artForSession);
+                }
+                mediaSession.setMetadata(meta.build());
             }
-        } catch (Exception e) {
-            if (notificationManager != null) {
+
+            Notification notif = buildNotification();
+            if (ensureForeground) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIFICATION_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                } else {
+                    startForeground(NOTIFICATION_ID, notif);
+                }
+            } else if (notificationManager != null) {
                 notificationManager.notify(NOTIFICATION_ID, notif);
             }
-        }
+        } catch (Throwable ignored) {}
     }
 
     private PendingIntent serviceActionIntent(String action, int requestCode) {
@@ -441,16 +482,19 @@ public class StillWorksMediaService extends Service {
                 .setColorized(true)
                 .addAction(android.R.drawable.ic_media_previous, "Previous", prevIntent)
                 .addAction(playPauseIcon, playPauseLabel, playPauseIntent)
-                .addAction(android.R.drawable.ic_media_next, "Next", nextIntent)
-                .setStyle(
-                        new MediaStyle()
-                                .setMediaSession(mediaSession.getSessionToken())
-                                .setShowActionsInCompactView(0, 1, 2)
-                );
+                .addAction(android.R.drawable.ic_media_next, "Next", nextIntent);
 
-        if (currentStyledBitmap != null) {
+        if (mediaSession != null) {
+            builder.setStyle(
+                    new MediaStyle()
+                            .setMediaSession(mediaSession.getSessionToken())
+                            .setShowActionsInCompactView(0, 1, 2)
+            );
+        }
+
+        if (currentStyledBitmap != null && !currentStyledBitmap.isRecycled()) {
             builder.setLargeIcon(currentStyledBitmap);
-        } else if (currentCoverBitmap != null) {
+        } else if (currentCoverBitmap != null && !currentCoverBitmap.isRecycled()) {
             builder.setLargeIcon(currentCoverBitmap);
         }
 
@@ -458,11 +502,13 @@ public class StillWorksMediaService extends Service {
     }
 
     private void stopForegroundCompat() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE);
-        } else {
-            stopForeground(true);
-        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+            } else {
+                stopForeground(true);
+            }
+        } catch (Throwable ignored) {}
     }
 
     @Nullable
@@ -475,12 +521,16 @@ public class StillWorksMediaService extends Service {
     public void onDestroy() {
         artExecutor.shutdownNow();
         if (mediaSession != null) {
-            mediaSession.setActive(false);
-            mediaSession.release();
+            try {
+                mediaSession.setActive(false);
+                mediaSession.release();
+            } catch (Throwable ignored) {}
             mediaSession = null;
         }
         if (player != null) {
-            player.release();
+            try {
+                player.release();
+            } catch (Throwable ignored) {}
             player = null;
         }
         super.onDestroy();
