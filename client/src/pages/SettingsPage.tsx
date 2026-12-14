@@ -5,6 +5,7 @@ import { useAuthStore } from '../stores/useAuthStore';
 import { useAppUpdateStore } from '../stores/useAppUpdateStore';
 import { EQ_PRESETS } from '../player/AudioEngine';
 import { apiRequest } from '../services/api';
+import { NotificationSettingsSection } from '../components/notifications/NotificationSettingsSection';
 import type { AudioSettings, VisualizerStyle } from '../types/music';
 
 const EQ_LABELS = ['60Hz', '230Hz', '910Hz', '3.6kHz', '14kHz'];
@@ -451,6 +452,9 @@ export function SettingsPage() {
           ))}
         </div>
       </section>
+
+      {/* Notifications & Personalization */}
+      <NotificationSettingsSection />
 
       {/* PWA Installation Guide */}
       <section className="sw-glass-panel space-y-3 rounded-3xl p-6">

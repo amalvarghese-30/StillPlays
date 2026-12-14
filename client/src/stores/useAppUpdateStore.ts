@@ -153,13 +153,20 @@ export const useAppUpdateStore = create<AppUpdateState>((set, get) => ({
   triggerInstall: () => {
     const { isAndroidApp, apkDownloadUrl } = get();
     if (isAndroidApp) {
+      set({ updateStatus: 'downloading', downloadPercent: 2 });
       const bridge = (window as unknown as { StillWorksNative?: NativeBridge }).StillWorksNative;
       if (bridge && typeof bridge.downloadAndInstallUpdate === 'function') {
         const fullUrl = new URL(apkDownloadUrl, window.location.origin).href;
         bridge.downloadAndInstallUpdate(fullUrl);
         return;
       }
-      window.location.href = apkDownloadUrl;
+      // Fallback for older APKs without downloadAndInstallUpdate bridge: open external browser download
+      window.open(new URL(apkDownloadUrl, window.location.origin).href, '_blank', 'noopener,noreferrer');
+      window.setTimeout(() => {
+        if (get().updateStatus === 'downloading' && get().downloadPercent <= 2) {
+          set({ updateStatus: 'ready', downloadPercent: 100 });
+        }
+      }, 2500);
       return;
     }
     window.location.reload();

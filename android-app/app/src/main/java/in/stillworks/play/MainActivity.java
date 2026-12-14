@@ -136,6 +136,15 @@ public class MainActivity extends AppCompatActivity {
         settings.setUserAgentString(settings.getUserAgentString() + " StillWorksAndroid/1.2");
 
         webView.addJavascriptInterface(new StillWorksBridge(), "StillWorksNative");
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
+            try {
+                if (url != null && (url.contains("/apk/download") || url.endsWith(".apk"))) {
+                    new StillWorksBridge().downloadAndInstallUpdate(url);
+                } else if (url != null) {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                }
+            } catch (Throwable ignored) {}
+        });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public Bitmap getDefaultVideoPoster() {

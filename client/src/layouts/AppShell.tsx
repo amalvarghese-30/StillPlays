@@ -27,6 +27,10 @@ import { LiveAmbientBackground } from '../components/ambient/LiveAmbientBackgrou
 import { MiniPlayer } from '../components/player/MiniPlayer';
 import { NowPlayingModal } from '../components/player/NowPlayingModal';
 import { QueueDrawer } from '../components/player/QueueDrawer';
+import {
+  NotificationBell,
+  NotificationCenterDrawer,
+} from '../components/notifications/NotificationCenterDrawer';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { usePreferencesStore } from '../stores/usePreferencesStore';
 import { useDownloadStore } from '../stores/useDownloadStore';
@@ -370,6 +374,7 @@ export function AppShell() {
                   Install
                 </button>
               )}
+              <NotificationBell />
               <button
                 type="button"
                 onClick={() => setQueueOpen(true)}
@@ -528,6 +533,7 @@ export function AppShell() {
         </div>
       )}
 
+      <NotificationCenterDrawer />
       <NowPlayingModal />
       <QueueDrawer />
     </div>

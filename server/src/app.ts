@@ -21,6 +21,7 @@ import { streamRoutes } from './routes/stream.js';
 import { adminRoutes } from './routes/admin.js';
 import { playbackRoutes } from './routes/playback.js';
 import { shareRoutes } from './routes/share.js';
+import { notificationRoutes } from './modules/notifications/notification.routes.js';
 import { ErrorLog } from './models/ErrorLog.js';
 import { extractAuthUser } from './middleware/auth.js';
 
@@ -120,6 +121,7 @@ export async function buildApp() {
   await app.register(adminRoutes);
   await app.register(playbackRoutes);
   await app.register(shareRoutes);
+  await app.register(notificationRoutes);
 
   const readAppVersionInfo = () => {
     const apkPath = path.resolve(env.projectRoot, 'storage', 'stillworks-play.apk');

@@ -98,15 +98,15 @@ export function AppAutoUpdater() {
           <button
             type="button"
             onClick={triggerInstall}
-            className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white transition active:scale-95 hover:bg-violet-500"
+            className="inline-flex items-center gap-1.5 rounded-full bg-violet-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg transition-all duration-200 active:scale-95 hover:bg-violet-500"
           >
             {isAndroidApp ? (
               <>
-                <Download className="h-3.5 w-3.5" /> Install Update
+                <Download className="h-3.5 w-3.5 animate-bounce" /> Install Update
               </>
             ) : (
               <>
-                <RefreshCw className="h-3.5 w-3.5" /> Update Now
+                <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Update Now
               </>
             )}
           </button>
