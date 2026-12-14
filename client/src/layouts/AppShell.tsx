@@ -33,6 +33,7 @@ import {
 } from '../components/notifications/NotificationCenterDrawer';
 import { usePlayerStore } from '../stores/usePlayerStore';
 import { usePreferencesStore } from '../stores/usePreferencesStore';
+import { useAppUpdateStore } from '../stores/useAppUpdateStore';
 import { useDownloadStore } from '../stores/useDownloadStore';
 import { useAuthStore } from '../stores/useAuthStore';
 import { apiRequest } from '../services/api';
@@ -61,6 +62,8 @@ export function AppShell() {
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
   const offlineMode = usePreferencesStore((s) => s.offlineMode);
+  const installedVersionName = useAppUpdateStore((s) => s.installedVersionName);
+  const updateAvailable = useAppUpdateStore((s) => s.updateAvailable);
   const setOfflineMode = usePreferencesStore((s) => s.setOfflineMode);
   const loadDownloads = useDownloadStore((s) => s.loadDownloads);
   const setQueueOpen = usePlayerStore((s) => s.setQueueOpen);
@@ -273,6 +276,17 @@ export function AppShell() {
                 <Download className="h-3.5 w-3.5" /> Install App
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => navigate('/settings')}
+              title="App Version"
+              className="mt-1 flex w-full items-center justify-between rounded-xl px-3 py-1.5 text-[11px] font-medium text-sw-subtle transition hover:bg-white/[0.05] hover:text-sw-text"
+            >
+              <span>{collapsed ? `v${installedVersionName}` : `StillWorks Play v${installedVersionName}`}</span>
+              {updateAvailable && !collapsed && (
+                <span className="h-2 w-2 rounded-full bg-violet-400" title="Update available" />
+              )}
+            </button>
           </div>
         </aside>
 
@@ -528,6 +542,17 @@ export function AppShell() {
                   <LogOut className="h-4 w-4" /> Logout
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigate('/settings');
+                }}
+                className="mt-2 flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium text-sw-subtle hover:bg-white/5"
+              >
+                <span>StillWorks Play v{installedVersionName}</span>
+                {updateAvailable && <span className="rounded-full bg-violet-500/20 px-2 py-0.5 text-[10px] text-violet-300">Update</span>}
+              </button>
             </div>
           </div>
         </div>

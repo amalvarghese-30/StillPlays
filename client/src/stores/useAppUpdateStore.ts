@@ -48,7 +48,7 @@ function readNativeVersion(): { versionName: string; versionCode: number; isAndr
   } catch {
     // ignore parse errors
   }
-  return { versionName: '1.2.3', versionCode: 6, isAndroidApp: false };
+  return { versionName: '1.2.4', versionCode: 7, isAndroidApp: false };
 }
 
 interface AppUpdateState {
@@ -73,7 +73,7 @@ interface AppUpdateState {
 
 const initialNative = typeof window !== 'undefined'
   ? readNativeVersion()
-  : { versionName: '1.2.3', versionCode: 6, isAndroidApp: false };
+  : { versionName: '1.2.4', versionCode: 7, isAndroidApp: false };
 
 export const useAppUpdateStore = create<AppUpdateState>((set, get) => ({
   isAndroidApp: initialNative.isAndroidApp,
