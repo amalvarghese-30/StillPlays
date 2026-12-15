@@ -108,6 +108,29 @@ export async function notificationRoutes(app: FastifyInstance): Promise<void> {
     return generateContextualUserNotification(userId);
   });
 
+  // Used by the Android background worker when the app is closed
+  app.get('/api/notifications/next-engagement', async (request) => {
+    const session = extractAuthUser(request);
+    if (session) {
+      const userId = new Types.ObjectId(session.userId);
+      const res = await generateContextualUserNotification(userId);
+      if (res.generated && res.notification) {
+        return { ready: true, notification: res.notification };
+      }
+      return { ready: false, reason: res.reason || 'cooldown' };
+    }
+    const { guestId } = request.query as { guestId?: string };
+    const cleanGuestId =
+      guestId && guestId.length >= 8 ? guestId : 'android_bg_default_guest';
+    await registerOrGetGuestProfile(cleanGuestId, { language: 'hinglish' });
+    const guestRes = await listAndMaybeGenerateGuestNotifications(cleanGuestId);
+    const latest = guestRes.notifications.find((n) => !n.readAt && !n.dismissedAt);
+    if (latest) {
+      return { ready: true, notification: latest };
+    }
+    return { ready: false, reason: 'cooldown' };
+  });
+
   app.get('/api/notifications/preferences', { preHandler: [requireAuth] }, async (request) => {
     const userId = new Types.ObjectId(request.authUser!.userId);
     const preferences = await getUserNotificationPreferences(userId);

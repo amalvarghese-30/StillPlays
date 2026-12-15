@@ -42,6 +42,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends AppCompatActivity {
     private static final String APP_URL = "https://play.stillworks.in/";
     private static final int PERMISSION_REQUEST_CODE = 1001;
+    public static volatile boolean isAppInForeground = false;
 
     private StillWorksWebView webView;
     private String pendingAuthToken = null;
@@ -99,6 +100,7 @@ public class MainActivity extends AppCompatActivity {
         });
 
         requestAppPermissions();
+        EngagementAlarmReceiver.schedule(this);
         handleAuthIntent(getIntent());
         webView.loadUrl(APP_URL);
 
@@ -223,6 +225,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         isActivityVisible = true;
+        isAppInForeground = true;
         try {
             if (webView != null) {
                 webView.onResume();
@@ -234,6 +237,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         isActivityVisible = false;
+        isAppInForeground = false;
         super.onPause();
     }
 
