@@ -26,7 +26,7 @@ public class StillWorksWebView extends WebView {
     @Override
     protected void onWindowVisibilityChanged(int visibility) {
         try {
-            if (keepAliveWhenBackgrounded && visibility != View.GONE) {
+            if (keepAliveWhenBackgrounded) {
                 super.onWindowVisibilityChanged(View.VISIBLE);
             } else {
                 super.onWindowVisibilityChanged(visibility);

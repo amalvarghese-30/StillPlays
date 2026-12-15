@@ -13,6 +13,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
@@ -48,6 +49,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean mediaServiceStarted = false;
     private volatile boolean updateDownloading = false;
     private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor();
+    private PowerManager.WakeLock mediaWakeLock = null;
 
     private final BroadcastReceiver mediaCmdReceiver = new BroadcastReceiver() {
         @Override
@@ -194,10 +196,39 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    private void acquireWakeLock() {
+        try {
+            if (mediaWakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    mediaWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "StillWorksPlay:MediaWakeLock");
+                    mediaWakeLock.setReferenceCounted(false);
+                }
+            }
+            if (mediaWakeLock != null && !mediaWakeLock.isHeld()) {
+                mediaWakeLock.acquire(4 * 60 * 60 * 1000L);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (mediaWakeLock != null && mediaWakeLock.isHeld()) {
+                mediaWakeLock.release();
+            }
+        } catch (Throwable ignored) {}
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         isActivityVisible = true;
+        try {
+            if (webView != null) {
+                webView.onResume();
+                webView.resumeTimers();
+            }
+        } catch (Throwable ignored) {}
     }
 
     @Override
@@ -304,6 +335,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        releaseWakeLock();
         updateExecutor.shutdownNow();
         try {
             unregisterReceiver(mediaCmdReceiver);
@@ -350,7 +382,12 @@ public class MainActivity extends AppCompatActivity {
         ) {
             runOnUiThread(() -> {
                 if (webView != null) {
-                    webView.setKeepAliveWhenBackgrounded(isPlaying);
+                    webView.setKeepAliveWhenBackgrounded(isPlaying || mediaServiceStarted);
+                }
+                if (isPlaying) {
+                    acquireWakeLock();
+                } else if (!mediaServiceStarted) {
+                    releaseWakeLock();
                 }
                 if (!isPlaying && !mediaServiceStarted) {
                     return;
@@ -418,6 +455,7 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void stopMediaService() {
             runOnUiThread(() -> {
+                releaseWakeLock();
                 if (webView != null) {
                     webView.setKeepAliveWhenBackgrounded(false);
                 }

@@ -46,6 +46,7 @@ interface YTPlayerInstance {
   setPlaybackQuality?: (suggestedQuality: string) => void;
   setPlaybackRate?: (suggestedRate: number) => void;
   getPlaybackRate?: () => number;
+  getPlayerState?: () => number;
 }
 
 /**
@@ -199,7 +200,6 @@ export function PersistentPlaybackBridge() {
               audioEngine.stopMediaKeepalive();
               const st = usePlayerStore.getState();
               if (st.currentTrack) {
-                audioEngine.startMediaKeepalive();
                 audioEngine.syncMediaSession(st.currentTrack, false, st.duration, st.currentTime, {
                   onPlay: () => void usePlayerStore.getState().play(),
                   onPause: () => usePlayerStore.getState().pause(),
@@ -330,6 +330,31 @@ export function PersistentPlaybackBridge() {
       if (pollTimer) window.clearInterval(pollTimer);
     };
   }, [handleTrackEnded, setExternalPlayingState, setYtBridge, updateProgress]);
+
+  // Keep background playback alive when screen locks or app is backgrounded
+  useEffect(() => {
+    let wasPlayingBeforeHide = false;
+    const onVisibility = () => {
+      const st = usePlayerStore.getState();
+      if (document.hidden) {
+        wasPlayingBeforeHide = st.isPlaying;
+        if (st.isPlaying && st.sourceInfo?.playbackType === 'youtube-embed') {
+          audioEngine.startMediaKeepalive();
+          window.setTimeout(() => {
+            const cur = usePlayerStore.getState();
+            const ytState = ytPlayerRef.current?.getPlayerState?.();
+            if (wasPlayingBeforeHide && cur.currentTrack && ytState === 2) {
+              ytPlayerRef.current?.playVideo?.();
+            }
+          }, 350);
+        }
+      } else {
+        wasPlayingBeforeHide = false;
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   // Single-device playback enforcement per user account (SSE + safety poll)
   useEffect(() => {
